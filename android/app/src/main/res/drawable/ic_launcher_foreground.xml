@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Evolve's veined lotus over a glowing heartbeat (assets/evolve-icon.svg), scaled into
+<!-- Evolve's lotus over a glowing heartbeat (assets/evolve-icon.svg), scaled into
      the adaptive icon's safe zone. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:aapt="http://schemas.android.com/aapt"
@@ -9,38 +9,24 @@
         <group android:translateY="-4">
         <group android:rotation="-80" android:pivotX="50" android:pivotY="66">
             <path android:pathData="M50 34 C59 45.519 59 58.0 50 66 C41 58.0 41 45.519 50 34 Z" android:fillColor="#3a66d4" android:fillAlpha="0.45" />
-            <path android:pathData="M50 62 L50 39.76" android:strokeColor="#1e3f8c" android:strokeAlpha="0.55" android:strokeWidth="0.7" android:strokeLineCap="round" />
-            <path android:pathData="M50 54.80 Q54.50 50.00 54.95 46.16 M50 54.80 Q45.50 50.00 45.05 46.16" android:strokeColor="#1e3f8c" android:strokeAlpha="0.4" android:strokeWidth="0.5" android:strokeLineCap="round" />
         </group>
         <group android:rotation="80" android:pivotX="50" android:pivotY="66">
             <path android:pathData="M50 34 C59 45.519 59 58.0 50 66 C41 58.0 41 45.519 50 34 Z" android:fillColor="#3a66d4" android:fillAlpha="0.45" />
-            <path android:pathData="M50 62 L50 39.76" android:strokeColor="#1e3f8c" android:strokeAlpha="0.55" android:strokeWidth="0.7" android:strokeLineCap="round" />
-            <path android:pathData="M50 54.80 Q54.50 50.00 54.95 46.16 M50 54.80 Q45.50 50.00 45.05 46.16" android:strokeColor="#1e3f8c" android:strokeAlpha="0.4" android:strokeWidth="0.5" android:strokeLineCap="round" />
         </group>
         <group android:rotation="-56" android:pivotX="50" android:pivotY="66">
             <path android:pathData="M50 29 C60 42.32 60 56.75 50 66 C40 56.75 40 42.32 50 29 Z" android:fillColor="#3a66d4" android:fillAlpha="0.6" />
-            <path android:pathData="M50 62 L50 35.66" android:strokeColor="#1e3f8c" android:strokeAlpha="0.55" android:strokeWidth="0.7" android:strokeLineCap="round" />
-            <path android:pathData="M50 53.05 Q55.00 47.50 55.50 43.06 M50 53.05 Q45.00 47.50 44.50 43.06" android:strokeColor="#1e3f8c" android:strokeAlpha="0.4" android:strokeWidth="0.5" android:strokeLineCap="round" />
         </group>
         <group android:rotation="56" android:pivotX="50" android:pivotY="66">
             <path android:pathData="M50 29 C60 42.32 60 56.75 50 66 C40 56.75 40 42.32 50 29 Z" android:fillColor="#3a66d4" android:fillAlpha="0.6" />
-            <path android:pathData="M50 62 L50 35.66" android:strokeColor="#1e3f8c" android:strokeAlpha="0.55" android:strokeWidth="0.7" android:strokeLineCap="round" />
-            <path android:pathData="M50 53.05 Q55.00 47.50 55.50 43.06 M50 53.05 Q45.00 47.50 44.50 43.06" android:strokeColor="#1e3f8c" android:strokeAlpha="0.4" android:strokeWidth="0.5" android:strokeLineCap="round" />
         </group>
         <group android:rotation="-28" android:pivotX="50" android:pivotY="66">
             <path android:pathData="M50 25 C61 39.76 61 55.75 50 66 C39 55.75 39 39.76 50 25 Z" android:fillColor="#5d9cf2" android:fillAlpha="0.85" />
-            <path android:pathData="M50 62 L50 32.38" android:strokeColor="#1e3f8c" android:strokeAlpha="0.55" android:strokeWidth="0.7" android:strokeLineCap="round" />
-            <path android:pathData="M50 51.65 Q55.50 45.50 56.05 40.58 M50 51.65 Q44.50 45.50 43.95 40.58" android:strokeColor="#1e3f8c" android:strokeAlpha="0.4" android:strokeWidth="0.5" android:strokeLineCap="round" />
         </group>
         <group android:rotation="28" android:pivotX="50" android:pivotY="66">
             <path android:pathData="M50 25 C61 39.76 61 55.75 50 66 C39 55.75 39 39.76 50 25 Z" android:fillColor="#5d9cf2" android:fillAlpha="0.85" />
-            <path android:pathData="M50 62 L50 32.38" android:strokeColor="#1e3f8c" android:strokeAlpha="0.55" android:strokeWidth="0.7" android:strokeLineCap="round" />
-            <path android:pathData="M50 51.65 Q55.50 45.50 56.05 40.58 M50 51.65 Q44.50 45.50 43.95 40.58" android:strokeColor="#1e3f8c" android:strokeAlpha="0.4" android:strokeWidth="0.5" android:strokeLineCap="round" />
         </group>
         <group android:rotation="0" android:pivotX="50" android:pivotY="66">
             <path android:pathData="M50 21 C62 37.2 62 54.75 50 66 C38 54.75 38 37.2 50 21 Z" android:fillColor="#b0d8ff" android:fillAlpha="1" />
-            <path android:pathData="M50 62 L50 29.10" android:strokeColor="#1e3f8c" android:strokeAlpha="0.55" android:strokeWidth="0.7" android:strokeLineCap="round" />
-            <path android:pathData="M50 50.25 Q56.00 43.50 56.60 38.10 M50 50.25 Q44.00 43.50 43.40 38.10" android:strokeColor="#1e3f8c" android:strokeAlpha="0.4" android:strokeWidth="0.5" android:strokeLineCap="round" />
         </group>
         </group>
         <path android:pathData="M12 76 H36 L41 69 L48 85 L54 71 L58 76 H88" android:fillColor="#00000000" android:strokeWidth="3" android:strokeLineCap="round" android:strokeLineJoin="round">
