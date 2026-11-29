@@ -3,9 +3,11 @@ package io.github.singularity098.evolve.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -247,6 +249,7 @@ private fun MainSettings(store: Store, host: Host, open: (SettingsPage) -> Unit)
         }
 
         item { SectionTitle("About") }
+        item { Image(androidx.compose.ui.res.painterResource(io.github.singularity098.evolve.R.drawable.evolve_logo), null, Modifier.padding(vertical = 8.dp).size(72.dp)) }
         item { Hint("Evolve: weights, walks, runs, hikes, rides, intervals, meditation and breathing, kept on this phone. Styled after Chippy.") }
     }
 

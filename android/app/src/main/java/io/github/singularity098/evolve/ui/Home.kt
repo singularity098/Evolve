@@ -2,6 +2,7 @@ package io.github.singularity098.evolve.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -35,6 +36,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.res.painterResource
+import io.github.singularity098.evolve.R
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -124,22 +127,25 @@ fun HomeScreen(store: Store, host: Host) {
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item(span = { GridItemSpan(2) }) {
-            Column(Modifier.padding(top = 8.dp, bottom = 4.dp)) {
-                val hour = LocalTime.now().hour
-                Text(
-                    when {
-                        hour < 5 -> "Good night"
-                        hour < 12 -> "Good morning"
-                        hour < 18 -> "Good afternoon"
-                        else -> "Good evening"
-                    },
-                    style = MaterialTheme.typography.headlineLarge,
-                )
-                Text(
-                    dateYearLabel(System.currentTimeMillis()),
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+            Row(Modifier.padding(top = 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    val hour = LocalTime.now().hour
+                    Text(
+                        when {
+                            hour < 5 -> "Good night"
+                            hour < 12 -> "Good morning"
+                            hour < 18 -> "Good afternoon"
+                            else -> "Good evening"
+                        },
+                        style = MaterialTheme.typography.headlineLarge,
+                    )
+                    Text(
+                        dateYearLabel(System.currentTimeMillis()),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Image(painterResource(R.drawable.evolve_logo), null, Modifier.size(52.dp))
             }
         }
         item(span = { GridItemSpan(2) }) {
