@@ -457,7 +457,8 @@ private val REST_ROOM = 190.dp
 private fun RestPanel(store: Store, leftMs: Long, totalMs: Long, modifier: Modifier = Modifier) {
     val look = LocalLook.current
     val over = leftMs <= 0
-    val tint = if (over) MaterialTheme.colorScheme.error else look.accent
+    // A soft amber rather than the error red: running over rest is a nudge, not a fault.
+    val tint = if (over) Color(0xFFF2B35E) else look.accent
     Panel(modifier.fillMaxWidth().padding(12.dp)) {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
