@@ -376,6 +376,7 @@ class WorkoutService : Service() {
                 tones.restOver()
             }
             if (until != null && now < until) text += " · rest ${formatDuration((until - now) / 1000.0)}"
+            else if (until != null) text += " · rest over by ${formatDuration((now - until) / 1000.0)}"
             val done = l.exercises.sumOf { e -> e.sets.count { it.done } }
             val all = l.exercises.sumOf { it.sets.size }
             text += " · $done/$all sets"

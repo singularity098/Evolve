@@ -45,6 +45,7 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.ProgressIndicatorDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -345,9 +346,10 @@ private fun LiftingScreen(store: Store, session: Session, onFinish: () -> Unit) 
                 }
             }
         }
-        // The rest between sets, floating over the bottom of the list.
+        // The rest between sets, floating over the bottom of the list. Once it's over it stays,
+        // counting up how far past the rest you've gone, until the next set or Done.
         val until = l.restUntilMs
-        if (until != null && until > now) {
+        if (until != null) {
             RestPanel(store, until - now, l.restTotalSecs.toLong() * 1000, Modifier.align(Alignment.BottomCenter))
         }
         }
@@ -454,23 +456,29 @@ private val REST_ROOM = 190.dp
 @Composable
 private fun RestPanel(store: Store, leftMs: Long, totalMs: Long, modifier: Modifier = Modifier) {
     val look = LocalLook.current
+    val over = leftMs <= 0
+    val tint = if (over) MaterialTheme.colorScheme.error else look.accent
     Panel(modifier.fillMaxWidth().padding(12.dp)) {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("REST", style = MaterialTheme.typography.labelLarge, letterSpacing = 2.sp, color = look.accent)
+                Text(if (over) "OVER" else "REST", style = MaterialTheme.typography.labelLarge, letterSpacing = 2.sp, color = tint)
                 Text(
-                    countdown(leftMs),
+                    if (over) "+" + stopwatch(-leftMs) else countdown(leftMs),
                     Modifier.padding(start = 12.dp).weight(1f),
                     style = MaterialTheme.typography.headlineLarge,
+                    color = if (over) tint else Color.Unspecified,
                 )
-                Button(onClick = { store.live { adjustRest(0, System.currentTimeMillis()) } }) { Text("Skip") }
+                Button(onClick = { store.live { adjustRest(0, System.currentTimeMillis()) } }) { Text(if (over) "Done" else "Skip") }
             }
             LinearProgressIndicator(
-                progress = { (leftMs.toFloat() / totalMs.toFloat().coerceAtLeast(1f)).coerceIn(0f, 1f) },
+                progress = { if (over) 1f else (leftMs.toFloat() / totalMs.toFloat().coerceAtLeast(1f)).coerceIn(0f, 1f) },
                 modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp).height(6.dp).clip(CircleShape),
+                color = if (over) tint else ProgressIndicatorDefaults.linearColor,
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { store.live { adjustRest(-15, System.currentTimeMillis()) } }, Modifier.weight(1f)) { Text("−15 s") }
+                if (!over) {
+                    OutlinedButton(onClick = { store.live { adjustRest(-15, System.currentTimeMillis()) } }, Modifier.weight(1f)) { Text("−15 s") }
+                }
                 OutlinedButton(onClick = { store.live { adjustRest(30, System.currentTimeMillis()) } }, Modifier.weight(1f)) { Text("+30 s") }
             }
         }
