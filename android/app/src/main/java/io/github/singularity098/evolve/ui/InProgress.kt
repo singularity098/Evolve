@@ -10,6 +10,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -412,35 +413,37 @@ private fun DrawScope.setRing(done: Boolean, next: Boolean, look: Look, greys: S
     }
 }
 
-/** Body weight, at the top of a lifting workout: a reminder until today's is logged, then a quiet line. */
+/**
+ * Body weight, at the top of a lifting workout: a reminder until today's is logged, then marked off
+ * like a finished exercise (the same darker card, check on the left, faded contents).
+ */
 @Composable
 private fun WeighInRow(todays: String?, onClick: () -> Unit) {
     val shape = RoundedCornerShape(14.dp)
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(if (todays == null) MaterialTheme.colorScheme.surfaceContainer else Color.Transparent)
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = if (todays == null) 10.dp else 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        PaintedIcon(EvolveIcons.Scale, Modifier.size(if (todays == null) 24.dp else 18.dp))
-        if (todays == null) {
+    val box = Modifier
+        .fillMaxWidth()
+        .clip(shape)
+        .background(if (todays == null) MaterialTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.surfaceContainerLowest)
+        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
+        .clickable(onClick = onClick)
+    if (todays == null) {
+        Row(box.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            PaintedIcon(EvolveIcons.Scale, Modifier.size(24.dp))
             Column(Modifier.padding(start = 12.dp).weight(1f)) {
                 Text("Weigh in", style = MaterialTheme.typography.titleSmall)
                 Text("Not logged today", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             FilledTonalButton(onClick = onClick, contentPadding = PaddingValues(horizontal = 14.dp)) { Text("Log") }
-        } else {
-            Text(
-                "Body weight today: $todays",
-                Modifier.padding(start = 10.dp).weight(1f),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            PaintedIcon(EvolveIcons.Check, Modifier.size(16.dp), "Logged")
+        }
+    } else Box(box) {
+        // The same height and insets as a folded exercise (its row holds a 48 dp menu button).
+        Row(
+            Modifier.alpha(0.38f).heightIn(min = 52.dp).padding(start = 14.dp, end = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            PaintedIcon(EvolveIcons.Check, Modifier.padding(end = 10.dp).size(20.dp), "Done")
+            Text("Weigh in", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(todays, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
