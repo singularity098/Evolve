@@ -63,11 +63,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.text.font.FontWeight
@@ -78,6 +79,11 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.singularity098.evolve.Store
 import io.github.singularity098.evolve.core.BreathPhase
+import io.github.singularity098.evolve.core.BreathSession
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.floor
+import kotlin.math.sin
 import io.github.singularity098.evolve.core.Contrast
 import io.github.singularity098.evolve.core.FlatStep
 import io.github.singularity098.evolve.core.Session
@@ -914,6 +920,83 @@ private fun MeditationScreen(store: Store, session: Session, onFinish: () -> Uni
 
 // ---------------------------------------------------------------- breathing
 
+/**
+ * A round glass that fills on the in-breath and drains on the out-breath, with a moving
+ * surface and a few rising bubbles. It reads the frame clock only while drawing, so it
+ * redraws at the screen's own rate without recomposing, and it reuses its paths each frame.
+ */
+@Composable
+private fun BreathVessel(b: BreathSession, look: Look, modifier: Modifier) {
+    val frameNow by rememberFrameNow()
+    val waves = remember { List(3) { Path() } }
+    val glass = remember { Path() }
+    val highlight = Color.White.copy(alpha = 0.18f)
+    Canvas(modifier) {
+        val elMs = (frameNow - b.phaseStartedMs).coerceAtLeast(0L)
+        val t = elMs / 1000f
+        val paceMs = (b.paceSecs * 1000).toLong()
+        val k = if (paceMs > 0) {
+            val p = (elMs % paceMs).toFloat() / paceMs
+            0.5f - 0.5f * cos(2f * PI.toFloat() * p)
+        } else 0.55f
+        val w = size.width
+        val r = size.minDimension / 2f
+        val c = center
+        val bottom = c.y + r
+        val level = bottom - (0.08f + 0.84f * k) * 2f * r
+
+        glass.reset()
+        glass.addOval(androidx.compose.ui.geometry.Rect(c, r))
+        drawCircle(Color.White.copy(alpha = 0.03f), r, c)
+        clipPath(glass) {
+            val step = 6.dp.toPx()
+            for (layer in 0 until 3) {
+                val amp = size.minDimension * (0.0175f - layer * 0.0035f)
+                val phase = t * (0.9f + layer * 0.35f) + layer * 2f
+                val freq = 2f * PI.toFloat() * (1.3f + layer * 0.4f) / w
+                val y0 = level + layer * size.minDimension * 0.014f
+                val path = waves[layer]
+                path.reset()
+                path.moveTo(0f, size.height)
+                var x = 0f
+                while (x <= w + step) {
+                    path.lineTo(x, y0 + sin(x * freq + phase) * amp)
+                    x += step
+                }
+                path.lineTo(w, size.height)
+                path.close()
+                drawPath(
+                    path,
+                    Brush.verticalGradient(
+                        0f to (if (layer == 0) look.paintA else look.paintB).copy(alpha = 0.42f - layer * 0.1f),
+                        1f to look.paintC.copy(alpha = 0.38f),
+                        startY = level - amp,
+                        endY = bottom,
+                    ),
+                )
+            }
+            for (i in 0 until 10) {
+                val f = (t * (0.05f + seeded(i) * 0.06f) + seeded(i + 9)) % 1f
+                val y = bottom - f * (bottom - level)
+                val x = c.x + (seeded(i + 3) * 2f - 1f) * r * 0.7f + sin(t + i) * r * 0.025f
+                drawCircle(look.text.copy(alpha = 0.3f * (1f - f)), size.minDimension * (0.004f + seeded(i + 5) * 0.006f), Offset(x, y))
+            }
+        }
+        drawCircle(look.paintA.copy(alpha = 0.45f), r, c, style = Stroke(1.5.dp.toPx()))
+        drawArc(
+            highlight, startAngle = 194f, sweepAngle = 47f, useCenter = false,
+            topLeft = Offset(c.x - r * 0.9f, c.y - r * 0.9f), size = Size(r * 1.8f, r * 1.8f),
+            style = Stroke(size.minDimension * 0.009f, cap = StrokeCap.Round),
+        )
+    }
+}
+
+/** A fixed pseudo-random number in 0..1 for [i], so the bubbles keep their places. */
+private fun seeded(i: Int): Float {
+    val x = sin(i * 127.1 + 311.7) * 43758.5453
+    return (x - floor(x)).toFloat()
+}
+
 @Composable
 private fun BreathScreen(store: Store, session: Session, onFinish: () -> Unit) {
     val now by rememberNow(50)
@@ -928,39 +1011,8 @@ private fun BreathScreen(store: Store, session: Session, onFinish: () -> Unit) {
             val side = minOf(maxWidth, maxHeight) * 0.8f
             when (st.phase) {
                 BreathPhase.BREATHING -> {
-                    // A glowing orb that swells on the in-breath and settles on the out-breath:
-                    // four layers that follow one another, a rim light and a soft halo.
                     val p = st.breathProgress.toFloat()
-                    val lagStep = if (b.paceSecs > 0) 0.22f / b.paceSecs.toFloat() else 0f
-                    fun ease(x: Float) = if (b.paceSecs > 0) 0.5f - 0.5f * kotlin.math.cos(2f * Math.PI.toFloat() * (((x % 1f) + 1f) % 1f)) else 0.8f
-                    Canvas(Modifier.size(side)) {
-                        val c = center
-                        val k = ease(p)
-                        val r = size.minDimension * (0.13f + 0.26f * k)
-                        drawCircle(
-                            Brush.radialGradient(listOf(look.paintB.copy(alpha = 0.28f), Color.Transparent), c, r * 2.5f),
-                            radius = r * 2.5f, center = c,
-                        )
-                        for (i in 0 until 4) {
-                            val ri = size.minDimension * (0.12f + 0.27f * ease(p - i * lagStep)) * (1f - i * 0.09f)
-                            val hl = Offset(c.x - ri * 0.25f, c.y - ri * 0.3f)
-                            drawCircle(
-                                Brush.radialGradient(
-                                    0f to look.paintA.copy(alpha = 0.30f - i * 0.05f),
-                                    0.6f to look.paintB.copy(alpha = 0.22f - i * 0.03f),
-                                    1f to look.paintC.copy(alpha = 0.10f),
-                                    center = hl, radius = ri * 1.3f,
-                                ),
-                                radius = ri, center = c, blendMode = BlendMode.Plus,
-                            )
-                        }
-                        drawCircle(look.paintA.copy(alpha = 0.5f), radius = r, center = c, style = Stroke(1.5.dp.toPx()))
-                        val sp = Offset(c.x - r * 0.35f, c.y - r * 0.45f)
-                        drawCircle(
-                            Brush.radialGradient(listOf(Color.White.copy(alpha = 0.16f), Color.Transparent), sp, r * 0.6f),
-                            radius = r, center = c,
-                        )
-                    }
+                    BreathVessel(b, look, Modifier.size(side))
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         if (b.paceSecs > 0) {
                             Text(if (p < 0.5f) "In" else "Out", style = MaterialTheme.typography.headlineMedium)
