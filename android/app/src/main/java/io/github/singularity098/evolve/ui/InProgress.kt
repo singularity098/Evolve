@@ -63,6 +63,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
@@ -927,15 +928,39 @@ private fun BreathScreen(store: Store, session: Session, onFinish: () -> Unit) {
             val side = minOf(maxWidth, maxHeight) * 0.8f
             when (st.phase) {
                 BreathPhase.BREATHING -> {
-                    // A circle that grows on the in-breath and shrinks on the out-breath.
+                    // A glowing orb that swells on the in-breath and settles on the out-breath:
+                    // four layers that follow one another, a rim light and a soft halo.
                     val p = st.breathProgress.toFloat()
-                    val scale = if (b.paceSecs > 0) (0.55f + 0.45f * if (p < 0.5f) p * 2 else (1 - p) * 2) else 0.8f
-                    Box(
-                        Modifier
-                            .size(side * scale)
-                            .clip(CircleShape)
-                            .background(Brush.radialGradient(listOf(look.paintA.copy(alpha = 0.55f), look.paintC.copy(alpha = 0.15f)))),
-                    )
+                    val lagStep = if (b.paceSecs > 0) 0.22f / b.paceSecs.toFloat() else 0f
+                    fun ease(x: Float) = if (b.paceSecs > 0) 0.5f - 0.5f * kotlin.math.cos(2f * Math.PI.toFloat() * (((x % 1f) + 1f) % 1f)) else 0.8f
+                    Canvas(Modifier.size(side)) {
+                        val c = center
+                        val k = ease(p)
+                        val r = size.minDimension * (0.13f + 0.26f * k)
+                        drawCircle(
+                            Brush.radialGradient(listOf(look.paintB.copy(alpha = 0.28f), Color.Transparent), c, r * 2.5f),
+                            radius = r * 2.5f, center = c,
+                        )
+                        for (i in 0 until 4) {
+                            val ri = size.minDimension * (0.12f + 0.27f * ease(p - i * lagStep)) * (1f - i * 0.09f)
+                            val hl = Offset(c.x - ri * 0.25f, c.y - ri * 0.3f)
+                            drawCircle(
+                                Brush.radialGradient(
+                                    0f to look.paintA.copy(alpha = 0.30f - i * 0.05f),
+                                    0.6f to look.paintB.copy(alpha = 0.22f - i * 0.03f),
+                                    1f to look.paintC.copy(alpha = 0.10f),
+                                    center = hl, radius = ri * 1.3f,
+                                ),
+                                radius = ri, center = c, blendMode = BlendMode.Plus,
+                            )
+                        }
+                        drawCircle(look.paintA.copy(alpha = 0.5f), radius = r, center = c, style = Stroke(1.5.dp.toPx()))
+                        val sp = Offset(c.x - r * 0.35f, c.y - r * 0.45f)
+                        drawCircle(
+                            Brush.radialGradient(listOf(Color.White.copy(alpha = 0.16f), Color.Transparent), sp, r * 0.6f),
+                            radius = r, center = c,
+                        )
+                    }
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         if (b.paceSecs > 0) {
                             Text(if (p < 0.5f) "In" else "Out", style = MaterialTheme.typography.headlineMedium)
