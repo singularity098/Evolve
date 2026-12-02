@@ -33,9 +33,11 @@ on a GPS activity's map, which takes the drag for itself):
   climb, steps and duration (by kind); longest and average breath hold;
   meditation; activities and minutes per week. Over a month, three, six, a year or all time; tap or
   hold the chart to read a point.
-* **Calendar**: the month, with the days you did something marked by what
-  it was. Tap a day to open its activity in History (or pick from a list when
-  there were several).
+* **Calendar**: a month, a year or all years. The month marks the days you did
+  something by what it was; tap a day to list its activities below. The year is
+  twelve small months, and all years a tile a year with a bar a month: tap one
+  for its numbers (activities, active days, time, best streak, how far you
+  walked, ran or rode, what you lifted, the longest and farthest outings).
 * **Settings**: design routines and interval programs, the exercise
   library, the weigh-in log; keeping the screen on, sounds (and whether
   other apps' music is left alone, turned down or paused while one plays),

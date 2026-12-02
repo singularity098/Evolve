@@ -295,3 +295,120 @@ pub fn graph(db: &Database, q: &GraphQuery) -> GraphSeries {
         }
     }
 }
+
+/// One kind of activity's share of a [PeriodSummary].
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct KindTotal {
+    pub kind: WorkoutKind,
+    pub count: u32,
+    pub secs: f64,
+    /// Metres, from the GPS or typed in.
+    pub distance_m: f64,
+    pub elevation_gain_m: f64,
+    pub steps: u64,
+}
+
+/// A stretch of time in numbers, for the calendar's month, year and years.
+/// Boat and car rides stay out of the totals (they're trips, not exercise)
+/// but have rows in `by_kind`.
+#[derive(Debug, Clone, PartialEq, Default, uniffi::Record)]
+pub struct PeriodSummary {
+    pub activities: u32,
+    pub active_days: u32,
+    /// The most days in a row with an activity, within the period.
+    pub longest_streak_days: u32,
+    pub total_secs: f64,
+    pub distance_m: f64,
+    /// Walks, runs and hikes.
+    pub on_foot_m: f64,
+    pub elevation_gain_m: f64,
+    pub steps: u64,
+    pub lifting_volume_kg: f64,
+    pub sets: u32,
+    pub reps: u32,
+    pub meditation_secs: f64,
+    pub breath_rounds: u32,
+    pub longest_hold_secs: f64,
+    /// The longest activity by time, and by distance.
+    pub longest_id: Option<String>,
+    pub longest_secs: f64,
+    pub farthest_id: Option<String>,
+    pub farthest_m: f64,
+    /// Most done first.
+    pub by_kind: Vec<KindTotal>,
+}
+
+/// Totals over the workouts that started in `[from_ms, to_ms)`. Days begin
+/// at local midnight, `utc_offset_min` east of UTC.
+pub fn period_summary(db: &Database, from_ms: i64, to_ms: i64, utc_offset_min: i32) -> PeriodSummary {
+    let mut s = PeriodSummary::default();
+    let mut by_kind: Vec<KindTotal> = vec![];
+    let mut days: Vec<i64> = vec![];
+    let offset = utc_offset_min as i64 * 60_000;
+    for w in db.workouts.iter().filter(|w| w.started_at_ms >= from_ms && w.started_at_ms < to_ms) {
+        let distance = w.distance().filter(|d| *d > 0.0).unwrap_or(0.0);
+        let gain = w.gps.as_ref().map(|g| g.elevation_gain_m).unwrap_or(0.0);
+        let steps = w.steps().unwrap_or(0) as u64;
+        let i = match by_kind.iter().position(|k| k.kind == w.kind) {
+            Some(i) => i,
+            None => {
+                by_kind.push(KindTotal { kind: w.kind, count: 0, secs: 0.0, distance_m: 0.0, elevation_gain_m: 0.0, steps: 0 });
+                by_kind.len() - 1
+            }
+        };
+        let k = &mut by_kind[i];
+        k.count += 1;
+        k.secs += w.duration_secs;
+        k.distance_m += distance;
+        k.elevation_gain_m += gain;
+        k.steps += steps;
+        if !w.kind.is_fitness() {
+            continue;
+        }
+        s.activities += 1;
+        s.total_secs += w.duration_secs;
+        s.distance_m += distance;
+        if w.kind.counts_steps() {
+            s.on_foot_m += distance;
+        }
+        s.elevation_gain_m += gain;
+        s.steps += steps;
+        days.push((w.started_at_ms + offset).div_euclid(86_400_000));
+        if let Some(l) = &w.lifting {
+            for set in l.exercises.iter().flat_map(|e| e.sets.iter()).filter(|s| s.done) {
+                s.sets += 1;
+                s.reps += set.reps;
+                s.lifting_volume_kg += set.weight_kg * set.reps as f64;
+            }
+        }
+        if w.kind == WorkoutKind::Meditation {
+            s.meditation_secs += w.duration_secs;
+        }
+        if let Some(b) = &w.breath {
+            s.breath_rounds += b.rounds.len() as u32;
+            for r in &b.rounds {
+                s.longest_hold_secs = s.longest_hold_secs.max(r.hold_secs);
+            }
+        }
+        if w.duration_secs > s.longest_secs {
+            s.longest_secs = w.duration_secs;
+            s.longest_id = Some(w.id.clone());
+        }
+        if distance > s.farthest_m {
+            s.farthest_m = distance;
+            s.farthest_id = Some(w.id.clone());
+        }
+    }
+    days.sort_unstable();
+    days.dedup();
+    s.active_days = days.len() as u32;
+    let mut run = 0u32;
+    for (i, d) in days.iter().enumerate() {
+        run = if i > 0 && days[i - 1] + 1 == *d { run + 1 } else { 1 };
+        s.longest_streak_days = s.longest_streak_days.max(run);
+    }
+    let standard = |k: WorkoutKind| WorkoutKind::ALL.iter().position(|x| *x == k).unwrap_or(usize::MAX);
+    by_kind.sort_by_key(|k| (std::cmp::Reverse(k.count), standard(k.kind)));
+    s.by_kind = by_kind;
+    s
+}

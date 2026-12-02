@@ -410,3 +410,38 @@ fn activities_order_as_chosen() {
     assert_eq!(&k[..3], &[WorkoutKind::Breathing, WorkoutKind::Hike, WorkoutKind::Lifting]);
     assert_eq!(k.len(), WorkoutKind::ALL.len());
 }
+
+#[test]
+fn period_summary_totals_a_stretch_of_days() {
+    let (_d, e) = engine();
+    const DAY: i64 = 86_400_000;
+    // Days 10, 11, 12 and late on 13 (a four-day streak), plus a drive and one outside.
+    e.log_manual(WorkoutKind::Walk, "".into(), 10 * DAY + 1, 1800.0, Some(3000.0), "".into()).unwrap();
+    e.log_manual(WorkoutKind::Walk, "".into(), 11 * DAY + 1, 3600.0, Some(5000.0), "".into()).unwrap();
+    e.log_manual(WorkoutKind::Run, "".into(), 12 * DAY + 1, 1200.0, Some(4000.0), "".into()).unwrap();
+    e.log_manual(WorkoutKind::Meditation, "".into(), 12 * DAY + 2, 600.0, None, "".into()).unwrap();
+    let longest = e.log_manual(WorkoutKind::Bike, "".into(), 14 * DAY - 3_600_000, 5400.0, Some(20_000.0), "".into()).unwrap();
+    e.log_manual(WorkoutKind::Drive, "".into(), 14 * DAY + 2, 7200.0, Some(90_000.0), "".into()).unwrap();
+    e.log_manual(WorkoutKind::Walk, "".into(), 40 * DAY, 600.0, Some(1000.0), "".into()).unwrap();
+
+    let s = e.period_summary(10 * DAY, 20 * DAY, 0);
+    assert_eq!(s.activities, 5);
+    assert_eq!(s.active_days, 4);
+    assert_eq!(s.longest_streak_days, 4);
+    assert_eq!(s.total_secs, 1800.0 + 3600.0 + 1200.0 + 600.0 + 5400.0);
+    assert_eq!(s.distance_m, 32_000.0);
+    assert_eq!(s.on_foot_m, 12_000.0);
+    assert_eq!(s.meditation_secs, 600.0);
+    assert_eq!(s.longest_id.as_deref(), Some(longest.as_str()));
+    assert_eq!(s.farthest_m, 20_000.0);
+    // The drive has its row but stays out of the totals.
+    assert_eq!(s.by_kind[0].kind, WorkoutKind::Walk);
+    assert_eq!(s.by_kind[0].count, 2);
+    assert_eq!(s.by_kind[0].distance_m, 8000.0);
+    assert!(s.by_kind.iter().any(|k| k.kind == WorkoutKind::Drive && k.distance_m == 90_000.0));
+
+    // Days end at local midnight: two hours east, the ride is on day 14.
+    let s = e.period_summary(10 * DAY, 20 * DAY, 120);
+    assert_eq!(s.longest_streak_days, 3);
+    assert_eq!(e.period_summary(50 * DAY, 60 * DAY, 0), PeriodSummary::default());
+}

@@ -458,6 +458,12 @@ impl Engine {
         stats::graph(&self.lock().db, &query)
     }
 
+    /// The calendar's numbers for the workouts that started between the two
+    /// times: a month, a year, or every year.
+    pub fn period_summary(&self, from_ms: i64, to_ms: i64, utc_offset_min: i32) -> PeriodSummary {
+        stats::period_summary(&self.lock().db, from_ms, to_ms, utc_offset_min)
+    }
+
     // ------------------------------------------------------------ session
 
     pub fn session(&self) -> Option<Session> {
