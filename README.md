@@ -6,49 +6,68 @@ after [Chippy](https://github.com/singularity098/Chippy) (its dark looks,
 Jost type and painted highlights, plus *Lotus*, the icon's blues).
 Everything stays on the phone, and can be exported and imported whole.
 
+<p>
+  <img src="docs/screenshots/home.jpg" width="300" alt="Home: this week's count, the streak and body weight, and the activities to choose from">
+  &nbsp;
+  <img src="docs/screenshots/weights.jpg" width="300" alt="A weights activity under way: the weigh-in reminder, set buttons and the rest timer">
+</p>
+
 ## Using it
 
 Six tabs along the bottom, and a swipe sideways moves between them (except
 on a GPS activity's map, which takes the drag for itself):
 
-* **Home**: choose today's activity (the order button beside the heading
-  sorts them: the standard order, most used, most recent, A to Z, or
-  arranged by hand), see this week's count and your streak,
-  log your body weight (any day, active or not), or enter a past activity
-  by hand.
-* **In progress**: only while an activity is under way.
+* **Home**: a greeting and the date, then this week's count, your streak
+  (days in a row with an activity) and your latest body weight. Choose
+  today's activity (the order button beside the heading sorts them: the
+  standard order, most used, most recent, A to Z, or arranged by hand), log
+  your body weight (any day, active or not), or enter a past activity by
+  hand. Today's activities are listed at the bottom.
+* **In progress**: the activity under way (greyed out when there isn't one).
 * **History**: every activity, newest first, filtered by kind or searched by
-  name and notes. Tap one for everything about it: the map of a hike, every
-  set of a lift, each breath hold. Rename, add notes, delete, or save a
+  name and notes. Tap one for everything about it: the map of a hike (pan
+  and zoom it), steps a minute, every set of a lift, each breath hold. Rename, add notes, delete, or save a
   GPS track as GPX.
 * **Graphs**: body weight; for any exercise its heaviest set, estimated
   one-rep max, volume and reps; lifting volume; distance, pace, speed,
-  climb and duration (by kind); breath holds; meditation; activities and
-  minutes per week. Over a month, three, six, a year or all time; tap or
+  climb, steps and duration (by kind); longest and average breath hold;
+  meditation; activities and minutes per week. Over a month, three, six, a year or all time; tap or
   hold the chart to read a point.
-* **Calendar**: the month, with the days you worked out marked by what you
-  did. Tap a day to open its activity in History (or pick from a list when
+* **Calendar**: the month, with the days you did something marked by what
+  it was. Tap a day to open its activity in History (or pick from a list when
   there were several).
 * **Settings**: design routines and interval programs, the exercise
-  library, the weigh-in log, units, sounds (and whether other apps' music is left alone, turned down or paused while one plays), the backup folder, the look
-  (a theme, and a contrast level: Standard, High or Maximum, for brighter
-  text and plainer edges, whatever the theme). Weeks start on Sunday.
+  library, the weigh-in log; keeping the screen on, sounds (and whether
+  other apps' music is left alone, turned down or paused while one plays),
+  vibration and the default rest; the breathing counts; units; the map
+  (light, dark or automatic, and the offline radius); the backup folder;
+  the look (one of twelve themes, Lotus by default, and a contrast level:
+  Standard, High or Maximum, for brighter text and plainer edges, whatever
+  the theme). Weeks start on Sunday.
 
 ### Activities
 
 * **Weights.** Routines are designed in detail in Settings: any number of
   barbell, dumbbell, kettlebell, machine, cable or bodyweight exercises,
   each with its own sets (reps and weight per set) and rest. During the
-  activity each set is a round button showing its reps (a thin light grey ring until it's done, the next one a little brighter with a soft wash inside, then a disc filled with the theme's paint): tap it when done
-  and the rest timer starts, with a sound and a buzz when it's over (also
-  with the screen off). Hold a set to record fewer reps or change its
-  weight; the ± buttons change the weight for the sets still to do. Add
-  exercises or sets as you go. An exercise with every set done is marked
-  off and folds down to a thin row with a tick (tap it to open it again) until another set is
-  added; the list stays where it is rather than scrolling to the next. The activity
-  notification shows the current exercise's sets as circles, to tap off from the lock screen
-  or another app. Until today's body weight is logged, a reminder at the top offers to log
-  it. When saving, the routine can take on today's weights.
+  activity a bar across the top fills as sets are done, and each set is a
+  round button showing its reps (a thin light grey ring until it's done,
+  the next one a little brighter with a soft wash inside, then a disc
+  filled with the theme's paint): tap it when done and the rest timer
+  starts, with a sound and a buzz when it's over (also with the screen
+  off). The rest panel floats over the bottom of the list, with Skip,
+  −15 s and +30 s; when the rest runs out it stays up, in a soft amber,
+  counting how far over you've gone until the next set (or Done). Hold a
+  set to record fewer reps or change its weight; the ± buttons change the
+  weight for the sets still to do. Add exercises or sets as you go. An
+  exercise with every set done is marked off and folds down to a thin row
+  with a tick (tap it to open it again) until another set is added; the
+  list stays where it is rather than scrolling to the next. The activity
+  notification shows the current exercise's sets as circles, to tap off
+  from the lock screen or another app. Until today's body weight is logged,
+  a reminder at the top offers to log it; once it is, it's marked off like
+  a finished exercise. When saving, the routine can take on today's
+  weights.
 * **Walk, run, hike, bike ride.** GPS tracking on a map, the trail drawn
   behind you so the way back is easy to find, with distance, pace or
   speed, and climb. Pause and resume (the trail breaks while paused). Going
@@ -64,7 +83,8 @@ on a GPS activity's map, which takes the drag for itself):
   one, and with the physical activity permission): shown live, in the
   notification and the history (with steps a minute), and graphed.
 * **Boat ride, car ride.** Mapped and measured like the others (speed, not
-  pace; they never pause themselves for going fast), but they're trips, not
+  pace; they never pause themselves for going fast, though coming back to
+  the start and standing still does), but they're trips, not
   exercise: they stay out of the week's count, the streak and the graphs.
   They're in the history and the calendar.
 * **Stationary bike.** A free-ride stopwatch, a countdown, or an interval
@@ -78,7 +98,7 @@ on a GPS activity's map, which takes the drag for itself):
 * **Meditation.** A quiet countdown with a singing bowl at the end, or enter
   a session done elsewhere afterwards.
 * **Breathing.** Breath-hold rounds: breathe deeply 40 times (an optional
-  pacing circle grows and shrinks with each breath), tap, breathe out fully
+  pacing guide, a glass vessel that fills and empties with each breath), tap, breathe out fully
   and hold while a stopwatch runs; tap when you must breathe, take a full
   recovery breath and hold it for 10 seconds; then the next round begins.
   The counts are settings, and the Graphs tab tracks your longest hold.
@@ -139,9 +159,12 @@ ANDROID_HOME=~/Android/Sdk ANDROID_NDK_HOME=~/Android/Sdk/ndk/27.2.12479018 andr
 ```
 
 It needs the SDK's platform and build-tools 35, the NDK, the Rust target
-`aarch64-linux-android`, `cargo install cargo-ndk`, and Gradle 8. Every push
-to GitHub builds the APK too: download it from the run's *Artifacts* on the
-Actions tab. Every build is signed with the same (public) key in
+`aarch64-linux-android`, `cargo install cargo-ndk`, Java 17 and Gradle 8.
+The APK lands in `android/app/build/outputs/apk/<type>/`. Every push
+to GitHub runs the engine's tests and builds the APK
+(`Evolve-<version>-android-arm64.apk`): download it from the run's
+*Artifacts* on the Actions tab. A `v*` tag also attaches it to a GitHub
+release. Every build is signed with the same (public) key in
 `android/app/evolve-ci.keystore`, so each one installs over the last.
 
 ## Licence
