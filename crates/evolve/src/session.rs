@@ -151,6 +151,9 @@ pub struct Session {
     pub timer: Option<TimerSession>,
     pub breath: Option<BreathSession>,
     pub meditation: Option<MeditationSession>,
+    /// Nerve gliding: each glide's sets so far.
+    #[serde(default)]
+    pub nerve: Option<NerveLog>,
 }
 
 impl Session {
@@ -166,6 +169,7 @@ impl Session {
             timer: None,
             breath: None,
             meditation: None,
+            nerve: None,
         }
     }
 
@@ -231,6 +235,29 @@ impl Session {
             target_breaths: settings.breath_count.max(1),
             recovery_secs: settings.breath_recovery_secs,
             pace_secs: settings.breath_pace_secs,
+        });
+        s
+    }
+
+    pub fn nerve_glide(settings: &Settings, now_ms: i64, screen: bool) -> Session {
+        let mut s = Session::new(WorkoutKind::NerveGlide, now_ms, screen);
+        let all = crate::glides::catalogue();
+        let mut chosen: Vec<_> = all.iter().filter(|g| settings.glides.contains(&g.id)).collect();
+        if chosen.is_empty() {
+            chosen = all.iter().collect();
+        }
+        s.nerve = Some(NerveLog {
+            glides: chosen
+                .into_iter()
+                .map(|g| GlideLog {
+                    glide: g.id.clone(),
+                    name: g.name.clone(),
+                    reps: settings.glide_reps.max(1),
+                    target_sets: settings.glide_sets.max(1),
+                    left_sets: 0,
+                    right_sets: 0,
+                })
+                .collect(),
         });
         s
     }
@@ -523,6 +550,19 @@ impl Session {
             g.last_lon = Some(l.lon);
         }
         trimmed
+    }
+
+    // ------------------------------------------------------------- glides
+
+    /// How many sets of a glide are done on one side (at most its target).
+    pub fn set_glide_sets(&mut self, glide: usize, left: bool, sets: u32) {
+        let Some(g) = self.nerve.as_mut().and_then(|n| n.glides.get_mut(glide)) else { return };
+        let sets = sets.min(g.target_sets);
+        if left {
+            g.left_sets = sets;
+        } else {
+            g.right_sets = sets;
+        }
     }
 
     // ------------------------------------------------------------ breath

@@ -45,6 +45,8 @@ import io.github.singularity098.evolve.core.Session
 import io.github.singularity098.evolve.core.TimerMode
 import io.github.singularity098.evolve.core.WorkoutKind
 import io.github.singularity098.evolve.core.distanceToM
+import io.github.singularity098.evolve.core.glideCatalogue
+import io.github.singularity098.evolve.core.glideCaution
 import io.github.singularity098.evolve.core.formatDuration
 import io.github.singularity098.evolve.core.kindLabel
 import io.github.singularity098.evolve.core.programTotalSecs
@@ -210,6 +212,20 @@ fun StartSheet(store: Store, kind: WorkoutKind, onManual: () -> Unit, onClose: (
                         Button(onClick = { go { startBreathing(now) } }) { Text("Begin") }
                     }
                 }
+                WorkoutKind.NERVE_GLIDE -> {
+                    val chosen = glideCatalogue().filter { it.id in s.glides }.ifEmpty { glideCatalogue() }
+                    Hint(
+                        "Nerve gliding (or flossing) moves a nerve gently along its path, sliding it rather than " +
+                            "stretching it. ${s.glideSets} ${if (s.glideSets == 1u) "set" else "sets"} of ${s.glideReps} slow reps " +
+                            "on each side of: ${chosen.joinToString(", ") { it.name.removeSuffix(" nerve glide").lowercase() }}.",
+                        Modifier.padding(top = 8.dp),
+                    )
+                    Hint(glideCaution())
+                    Hint("Choose the glides and change the sets and reps in Settings.")
+                    Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.End) {
+                        Button(onClick = { go { startNerveGlide(now) } }) { Text("Begin") }
+                    }
+                }
                 else -> {}
             }
         }
@@ -259,7 +275,7 @@ fun ManualWorkoutDialog(store: Store, initial: WorkoutKind, onClose: () -> Unit)
     var distance by remember { mutableStateOf("") }
     var daysAgo by remember { mutableIntStateOf(0) }
     var notes by remember { mutableStateOf("") }
-    val hasDistance = kind != WorkoutKind.LIFTING && kind != WorkoutKind.MEDITATION && kind != WorkoutKind.BREATHING
+    val hasDistance = kind != WorkoutKind.LIFTING && kind != WorkoutKind.MEDITATION && kind != WorkoutKind.BREATHING && kind != WorkoutKind.NERVE_GLIDE
     AlertDialog(
         onDismissRequest = onClose,
         title = { Text("Enter an activity") },

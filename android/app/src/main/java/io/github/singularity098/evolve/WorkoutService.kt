@@ -416,6 +416,11 @@ class WorkoutService : Service() {
             }
             if (st != null) text += " · round ${st.round}"
         }
+        s.nerve?.let { n ->
+            val done = n.glides.sumOf { (it.leftSets + it.rightSets).toInt() }
+            val all = n.glides.sumOf { it.targetSets.toInt() * 2 }
+            text += " · $done/$all sets"
+        }
         // Back at the start and still, checked without a fix too: indoors the GPS may give none.
         if (!paused && s.gps != null && now - lastStillCheck >= 5000) {
             lastStillCheck = now

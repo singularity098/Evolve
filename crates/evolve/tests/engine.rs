@@ -257,6 +257,57 @@ fn breathing_rounds() {
 }
 
 #[test]
+fn nerve_gliding_sets_a_side() {
+    let (_d, e) = engine();
+    let s = e.start_nerve_glide(0).unwrap();
+    let n = s.nerve.unwrap();
+    assert_eq!(n.glides.len(), glide_catalogue().len());
+    assert_eq!((n.glides[0].target_sets, n.glides[0].reps), (2, 8));
+    e.set_glide_sets(0, true, 2).unwrap();
+    e.set_glide_sets(0, false, 5).unwrap(); // no more than the target
+    let s = e.set_glide_sets(1, true, 1).unwrap();
+    let n = s.nerve.unwrap();
+    assert_eq!((n.glides[0].left_sets, n.glides[0].right_sets, n.glides[1].left_sets), (2, 2, 1));
+    let id = e.finish_session(300_000, "".into(), "".into(), None, false).unwrap();
+    let w = e.workout(id).unwrap();
+    assert_eq!(w.kind, WorkoutKind::NerveGlide);
+    assert_eq!(w.name, "Nerve gliding");
+    assert_eq!(w.nerve.unwrap().sets_done(), 5);
+}
+
+#[test]
+fn only_the_chosen_glides() {
+    let (_d, e) = engine();
+    let mut s = e.library().settings;
+    s.glides = vec!["sciatic".into()];
+    s.glide_sets = 1;
+    e.set_settings(s).unwrap();
+    let n = e.start_nerve_glide(0).unwrap().nerve.unwrap();
+    assert_eq!(n.glides.len(), 1);
+    assert_eq!((n.glides[0].glide.as_str(), n.glides[0].target_sets), ("sciatic", 1));
+}
+
+#[test]
+fn old_breath_pace_is_quickened_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("data.json");
+    std::fs::write(&path, r#"{"version":1,"settings":{"breath_pace_secs":3.0}}"#).unwrap();
+    let e = Engine::new(dir.path().to_string_lossy().into()).unwrap();
+    let s = e.library().settings;
+    assert_eq!(s.breath_pace_secs, 2.5);
+    assert!(s.breath_pace_revised);
+    // Chosen again after that, 3 s stays.
+    e.set_settings(Settings { breath_pace_secs: 3.0, ..s }).unwrap();
+    drop(e);
+    let e = Engine::new(dir.path().to_string_lossy().into()).unwrap();
+    assert_eq!(e.library().settings.breath_pace_secs, 3.0);
+    // Any other pace was a choice: it's left alone.
+    std::fs::write(&path, r#"{"version":1,"settings":{"breath_pace_secs":3.5}}"#).unwrap();
+    let e = Engine::new(dir.path().to_string_lossy().into()).unwrap();
+    assert_eq!(e.library().settings.breath_pace_secs, 3.5);
+}
+
+#[test]
 fn export_and_import() {
     let (_d, e) = engine();
     e.add_body_weight(1_000, 80.0, "".into()).unwrap();

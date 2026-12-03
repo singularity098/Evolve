@@ -16,6 +16,8 @@ pub enum WorkoutKind {
     StationaryBike,
     Meditation,
     Breathing,
+    /// Nerve gliding (nerve flossing): gentle sliders, sets a side.
+    NerveGlide,
     /// Not fitness: a trip on the water, logged and mapped but kept out of the trends.
     Boat,
     /// Not fitness: a drive, the same.
@@ -33,6 +35,7 @@ impl WorkoutKind {
             WorkoutKind::StationaryBike => "Stationary bike",
             WorkoutKind::Meditation => "Meditation",
             WorkoutKind::Breathing => "Breathing",
+            WorkoutKind::NerveGlide => "Nerve gliding",
             WorkoutKind::Boat => "Boat ride",
             WorkoutKind::Drive => "Car ride",
         }
@@ -62,7 +65,7 @@ impl WorkoutKind {
         matches!(self, WorkoutKind::Bike | WorkoutKind::StationaryBike | WorkoutKind::Boat | WorkoutKind::Drive)
     }
 
-    pub const ALL: [WorkoutKind; 10] = [
+    pub const ALL: [WorkoutKind; 11] = [
         WorkoutKind::Lifting,
         WorkoutKind::Walk,
         WorkoutKind::Run,
@@ -71,6 +74,7 @@ impl WorkoutKind {
         WorkoutKind::StationaryBike,
         WorkoutKind::Meditation,
         WorkoutKind::Breathing,
+        WorkoutKind::NerveGlide,
         WorkoutKind::Boat,
         WorkoutKind::Drive,
     ];
@@ -135,6 +139,11 @@ pub struct Settings {
     pub breath_recovery_secs: u32,
     /// Seconds per breath for the pacing guide; 0 hides it.
     pub breath_pace_secs: f64,
+    /// The pace has had the 3 s → 2.5 s change (3 s was too slow). Missing
+    /// from older files (so false): a pace still at the old 3 s default then
+    /// becomes 2.5 s, once.
+    #[serde(default)]
+    pub breath_pace_revised: bool,
     pub meditation_minutes: u32,
     pub sounds: bool,
     pub vibrate: bool,
@@ -156,6 +165,11 @@ pub struct Settings {
     pub activity_sort: ActivitySort,
     /// The order chosen by hand, for [ActivitySort::Manual] (kinds left out follow, in the standard order).
     pub activity_order: Vec<WorkoutKind>,
+    /// Nerve gliding: sets a side of each glide, and reps a set.
+    pub glide_sets: u32,
+    pub glide_reps: u32,
+    /// The glides a nerve gliding activity includes (ids from `glides::catalogue`).
+    pub glides: Vec<String>,
 }
 
 /// How the activities to start are ordered on Home.
@@ -215,7 +229,8 @@ impl Default for Settings {
             map_cache_miles: 10.0,
             breath_count: 40,
             breath_recovery_secs: 10,
-            breath_pace_secs: 3.0,
+            breath_pace_secs: 2.5,
+            breath_pace_revised: true,
             meditation_minutes: 10,
             sounds: true,
             vibrate: true,
@@ -228,6 +243,9 @@ impl Default for Settings {
             other_audio: OtherAudio::Leave,
             activity_sort: ActivitySort::Standard,
             activity_order: vec![],
+            glide_sets: crate::glides::DEFAULT_SETS,
+            glide_reps: crate::glides::DEFAULT_REPS,
+            glides: crate::glides::catalogue().into_iter().map(|g| g.id).collect(),
         }
     }
 }
@@ -355,6 +373,29 @@ pub struct BreathLog {
     pub rounds: Vec<BreathRound>,
 }
 
+/// One nerve glide: sets done on each side, of `target_sets`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, uniffi::Record)]
+pub struct GlideLog {
+    /// Its id in `glides::catalogue`.
+    pub glide: String,
+    pub name: String,
+    pub reps: u32,
+    pub target_sets: u32,
+    pub left_sets: u32,
+    pub right_sets: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, uniffi::Record)]
+pub struct NerveLog {
+    pub glides: Vec<GlideLog>,
+}
+
+impl NerveLog {
+    pub fn sets_done(&self) -> u32 {
+        self.glides.iter().map(|g| g.left_sets + g.right_sets).sum()
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, uniffi::Record)]
 pub struct Workout {
     pub id: String,
@@ -378,6 +419,8 @@ pub struct Workout {
     pub timer: Option<TimerLog>,
     #[serde(default)]
     pub breath: Option<BreathLog>,
+    #[serde(default)]
+    pub nerve: Option<NerveLog>,
 }
 
 impl Workout {
@@ -444,6 +487,19 @@ pub struct Database {
 }
 
 pub const DB_VERSION: u32 = 1;
+
+impl Database {
+    /// Brings data from an older version up to date (on opening, and after an import).
+    pub fn upgrade(&mut self) {
+        let s = &mut self.settings;
+        if !s.breath_pace_revised {
+            if (s.breath_pace_secs - 3.0).abs() < 1e-9 {
+                s.breath_pace_secs = 2.5;
+            }
+            s.breath_pace_revised = true;
+        }
+    }
+}
 
 pub const LB_PER_KG: f64 = 2.204_622_621_8;
 pub const M_PER_MI: f64 = 1609.344;

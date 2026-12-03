@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
@@ -41,6 +42,7 @@ import io.github.singularity098.evolve.core.OtherAudio
 import io.github.singularity098.evolve.core.WeightUnit
 import io.github.singularity098.evolve.core.formatDuration
 import io.github.singularity098.evolve.core.formatNumber
+import io.github.singularity098.evolve.core.glideCatalogue
 import java.net.URLDecoder
 
 /** Settings' own pages, opened from its list. */
@@ -136,8 +138,30 @@ private fun MainSettings(store: Store, host: Host, open: (SettingsPage) -> Unit)
             }
         }
         item {
-            StepRow("Pacing guide", if (s.breathPaceSecs <= 0) "Off" else "${formatNumber(s.breathPaceSecs, 1u)} s", "Seconds per breath for the growing circle") { d ->
-                store.updateSettings { it.copy(breathPaceSecs = (it.breathPaceSecs + d * 0.5).coerceIn(0.0, 10.0)) }
+            StepRow("Pacing guide", if (s.breathPaceSecs <= 0) "Off" else "${formatNumber(s.breathPaceSecs, 1u)} s", "Seconds per breath for the filling vessel") { d ->
+                // Tenths of a second, so the pace can match your own breathing closely.
+                store.updateSettings { it.copy(breathPaceSecs = (Math.round((it.breathPaceSecs + d * 0.1) * 10) / 10.0).coerceIn(0.0, 10.0)) }
+            }
+        }
+
+        item { SectionTitle("Nerve gliding") }
+        item {
+            StepRow("Sets", "${s.glideSets} a side", "Of each glide") { d ->
+                store.updateSettings { it.copy(glideSets = (it.glideSets.toInt() + d).coerceIn(1, 5).toUInt()) }
+            }
+        }
+        item {
+            StepRow("Reps", "${s.glideReps} a set", "Slowly: about two seconds each way") { d ->
+                store.updateSettings { it.copy(glideReps = (it.glideReps.toInt() + d).coerceIn(3, 20).toUInt()) }
+            }
+        }
+        items(glideCatalogue()) { g ->
+            SwitchRow(g.name, g.area, g.id in s.glides) { on ->
+                store.updateSettings { st ->
+                    val ids = glideCatalogue().map { it.id }.filter { if (it == g.id) on else it in st.glides }
+                    // At least one glide stays on.
+                    st.copy(glides = ids.ifEmpty { st.glides })
+                }
             }
         }
 
@@ -250,7 +274,7 @@ private fun MainSettings(store: Store, host: Host, open: (SettingsPage) -> Unit)
 
         item { SectionTitle("About") }
         item { Image(androidx.compose.ui.res.painterResource(io.github.singularity098.evolve.R.drawable.evolve_logo), null, Modifier.padding(vertical = 8.dp).size(72.dp)) }
-        item { Hint("Evolve: weights, walks, runs, hikes, rides, intervals, meditation and breathing, kept on this phone. Styled after Chippy.") }
+        item { Hint("Evolve: weights, walks, runs, hikes, rides, intervals, meditation, breathing and nerve gliding, kept on this phone. Styled after Chippy.") }
     }
 
     if (importing) {

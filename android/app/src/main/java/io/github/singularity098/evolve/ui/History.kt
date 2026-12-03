@@ -271,6 +271,10 @@ private fun WorkoutDetail(
                             val vol = l.exercises.sumOf { e -> e.sets.filter { it.done }.sumOf { it.weightKg * it.reps.toDouble() } }
                             Stat(formatNumber(weightIn(vol, s.weightUnit), 0u), "volume (${unitLabel(s)})", Modifier.weight(1f))
                         }
+                        w.nerve?.let { n ->
+                            Stat("${n.glides.count { it.leftSets + it.rightSets > 0u }}", "glides", Modifier.weight(1f))
+                            Stat("${n.glides.sumOf { (it.leftSets + it.rightSets).toInt() }}", "sets", Modifier.weight(1f))
+                        }
                         w.breath?.let { b ->
                             Stat("${b.rounds.size}", "rounds", Modifier.weight(1f))
                             Stat(formatDuration(b.rounds.maxOfOrNull { it.holdSecs } ?: 0.0), "best hold", Modifier.weight(1f))
@@ -296,6 +300,25 @@ private fun WorkoutDetail(
                                     }
                                     if (set.done) PaintedIcon(EvolveIcons.Check, Modifier.padding(start = 8.dp).size(18.dp))
                                 }
+                            }
+                        }
+                    }
+                }
+            }
+            w.nerve?.let { n ->
+                Panel(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(14.dp)) {
+                        n.glides.forEach { g ->
+                            Row(Modifier.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(g.name, style = MaterialTheme.typography.titleMedium)
+                                    Text(
+                                        "Left ${g.leftSets} of ${g.targetSets} · right ${g.rightSets} of ${g.targetSets} · ${g.reps} reps a set",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                if (g.leftSets >= g.targetSets && g.rightSets >= g.targetSets) PaintedIcon(EvolveIcons.Check, Modifier.padding(start = 8.dp).size(18.dp))
                             }
                         }
                     }

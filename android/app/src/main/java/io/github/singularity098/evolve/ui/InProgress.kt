@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -100,6 +101,8 @@ import io.github.singularity098.evolve.core.kindUsesGps
 import io.github.singularity098.evolve.core.kindUsesSpeed
 import io.github.singularity098.evolve.core.kindCountsSteps
 import io.github.singularity098.evolve.core.formatNumber
+import io.github.singularity098.evolve.core.glideCatalogue
+import io.github.singularity098.evolve.core.glideCaution
 import io.github.singularity098.evolve.core.weightIn
 
 @Composable
@@ -111,6 +114,7 @@ fun InProgressScreen(store: Store, session: Session) {
         session.timer != null -> TimerScreen(store, session) { finishing = true }
         session.meditation != null -> MeditationScreen(store, session) { finishing = true }
         session.breath != null -> BreathScreen(store, session) { finishing = true }
+        session.nerve != null -> NerveScreen(store, session) { finishing = true }
     }
     if (finishing) FinishDialog(store, session, onClose = { finishing = false })
 }
@@ -1056,6 +1060,125 @@ private fun BreathScreen(store: Store, session: Session, onFinish: () -> Unit) {
                 b.rounds.takeLast(6).forEachIndexed { i, r ->
                     Stat(formatDuration(r.holdSecs), "round ${b.rounds.size - minOf(6, b.rounds.size) + i + 1}")
                 }
+            }
+        }
+    }
+}
+
+// ------------------------------------------------------------ nerve gliding
+
+/**
+ * Nerve gliding: a card a glide, each with its moving figure, where to start and what to do,
+ * and a row of set buttons for each side. A glide with both sides done folds down to a thin
+ * row, as a finished exercise does; a tap opens it again.
+ */
+@Composable
+private fun NerveScreen(store: Store, session: Session, onFinish: () -> Unit) {
+    val now by rememberNow(500)
+    val n = session.nerve ?: return
+    val look = LocalLook.current
+    val info = remember { glideCatalogue().associateBy { it.id } }
+    val caution = remember { glideCaution() }
+    Column(Modifier.fillMaxSize().statusBarsPadding()) {
+        WorkoutBar(store, session, now, onFinish, canPause = false)
+        val done = n.glides.sumOf { (it.leftSets + it.rightSets).toInt() }
+        val all = n.glides.sumOf { it.targetSets.toInt() * 2 }
+        LinearProgressIndicator(
+            progress = { if (all == 0) 0f else done.toFloat() / all },
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(4.dp).clip(CircleShape),
+        )
+        LazyColumn(
+            Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            item {
+                val g = n.glides.firstOrNull()
+                Text(
+                    (if (g != null) "${g.targetSets} ${if (g.targetSets == 1u) "set" else "sets"} of ${g.reps} slow reps on each side. " else "") + caution,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            itemsIndexed(n.glides) { gi, g ->
+                val about = info[g.glide]
+                val finished = g.leftSets >= g.targetSets && g.rightSets >= g.targetSets
+                var opened by remember { mutableStateOf(false) }
+                LaunchedEffect(finished) { if (!finished) opened = false }
+                val folded = finished && !opened
+                val shape = RoundedCornerShape(if (folded) 14.dp else 20.dp)
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .animateContentSize()
+                        .clip(shape)
+                        .background(if (finished) MaterialTheme.colorScheme.surfaceContainerLowest else MaterialTheme.colorScheme.surfaceContainer)
+                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
+                        .clickable(enabled = finished) { opened = !opened },
+                ) {
+                    if (folded) {
+                        Row(
+                            Modifier.alpha(0.38f).padding(horizontal = 14.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            PaintedIcon(EvolveIcons.Check, Modifier.padding(end = 10.dp).size(20.dp), "Done")
+                            Text(g.name, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text("${g.targetSets} a side", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    } else Column(Modifier.alpha(if (finished) 0.38f else 1f).padding(16.dp)) {
+                        Text(g.name, style = MaterialTheme.typography.titleLarge)
+                        about?.let {
+                            Text(it.area, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        GlideFigure(g.glide, look, Modifier.fillMaxWidth().height(190.dp).padding(vertical = 8.dp))
+                        about?.let {
+                            Text(it.start, style = MaterialTheme.typography.bodyMedium)
+                            it.moves.forEachIndexed { i, m ->
+                                Row(Modifier.padding(top = 4.dp)) {
+                                    Text("${i + 1}", Modifier.width(20.dp), color = look.accent, style = MaterialTheme.typography.bodyMedium)
+                                    Text(m, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                                }
+                            }
+                        }
+                        listOf(true to g.leftSets, false to g.rightSets).forEach { (left, sets) ->
+                            Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text(if (left) "Left" else "Right", Modifier.width(56.dp), style = MaterialTheme.typography.titleMedium)
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    for (si in 0 until g.targetSets.toInt()) {
+                                        val isDone = si < sets.toInt()
+                                        val next = si == sets.toInt()
+                                        val greys = setGreys(next)
+                                        Box(
+                                            Modifier
+                                                .size(48.dp)
+                                                .clip(CircleShape)
+                                                .drawBehind { setRing(isDone, next, look, greys) }
+                                                // A set done undoes it (and any after it); one to do marks it (and any before it) done.
+                                                .clickable { store.live { setGlideSets(gi.toUInt(), left, if (isDone) si.toUInt() else (si + 1).toUInt()) } },
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Text(
+                                                "${g.reps}",
+                                                style = MaterialTheme.typography.titleLarge,
+                                                fontWeight = FontWeight.Normal,
+                                                color = if (isDone) EvolveBackground else greys.number,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            item {
+                Text(
+                    "Tap a set when it's done, on each side. The number is its reps.",
+                    Modifier.fillMaxWidth(),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
             }
         }
     }

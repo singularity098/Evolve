@@ -29,6 +29,7 @@ fun kindIcon(kind: WorkoutKind): ImageVector = when (kind) {
     WorkoutKind.STATIONARY_BIKE -> EvolveIcons.StationaryBike
     WorkoutKind.MEDITATION -> EvolveIcons.Lotus
     WorkoutKind.BREATHING -> EvolveIcons.Wind
+    WorkoutKind.NERVE_GLIDE -> EvolveIcons.Nerve
     WorkoutKind.BOAT -> EvolveIcons.Boat
     WorkoutKind.DRIVE -> EvolveIcons.Car
 }

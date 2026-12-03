@@ -57,6 +57,7 @@ import java.time.temporal.TemporalAdjusters
 private fun tileLabel(k: WorkoutKind) = when (k) {
     WorkoutKind.MEDITATION -> "Meditate"
     WorkoutKind.BREATHING -> "Breathe"
+    WorkoutKind.NERVE_GLIDE -> "Nerve glides"
     else -> kindLabel(k)
 }
 
@@ -66,6 +67,7 @@ private fun tileDetail(k: WorkoutKind) = when (k) {
     WorkoutKind.STATIONARY_BIKE -> "Timers and intervals"
     WorkoutKind.MEDITATION -> "A quiet timer"
     WorkoutKind.BREATHING -> "Breath-hold rounds"
+    WorkoutKind.NERVE_GLIDE -> "Gentle nerve flossing"
     WorkoutKind.BOAT, WorkoutKind.DRIVE -> "A trip, kept out of trends"
 }
 
@@ -115,7 +117,7 @@ fun HomeScreen(store: Store, host: Host) {
         val now = System.currentTimeMillis()
         when {
             kindUsesGps(k) -> host.withLocation(kindCountsSteps(k)) { store.start { startGps(k, now) } }
-            k == WorkoutKind.BREATHING || k == WorkoutKind.MEDITATION || k == WorkoutKind.LIFTING || k == WorkoutKind.STATIONARY_BIKE -> picking = k
+            k == WorkoutKind.BREATHING || k == WorkoutKind.NERVE_GLIDE || k == WorkoutKind.MEDITATION || k == WorkoutKind.LIFTING || k == WorkoutKind.STATIONARY_BIKE -> picking = k
         }
     }
 

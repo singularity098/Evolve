@@ -21,11 +21,13 @@ use serde::{Deserialize, Serialize};
 
 pub mod format;
 pub mod geo;
+pub mod glides;
 pub mod model;
 pub mod seed;
 pub mod session;
 pub mod stats;
 
+pub use glides::GlideInfo;
 pub use model::*;
 pub use session::*;
 pub use stats::*;
@@ -245,7 +247,10 @@ impl Engine {
         inner.db = if data.exists() {
             let bytes = fs::read(&data)?;
             match serde_json::from_slice::<Database>(&bytes) {
-                Ok(db) => db,
+                Ok(mut db) => {
+                    db.upgrade();
+                    db
+                }
                 Err(e) => {
                     // Keep the unreadable file aside rather than lose it.
                     let _ = fs::copy(&data, inner.dir.join(format!("data-unreadable-{}.json", now_ms())));
@@ -449,6 +454,7 @@ impl Engine {
             gps: None,
             timer: None,
             breath: None,
+            nerve: None,
         });
         g.save()?;
         Ok(id)
@@ -515,6 +521,17 @@ impl Engine {
         let mut g = self.lock();
         let s = Session::breathing(&g.db.settings, now_ms, g.db.settings.keep_screen_on);
         g.start(s)
+    }
+
+    pub fn start_nerve_glide(&self, now_ms: i64) -> Result<Session> {
+        let mut g = self.lock();
+        let s = Session::nerve_glide(&g.db.settings, now_ms, g.db.settings.keep_screen_on);
+        g.start(s)
+    }
+
+    /// How many sets of glide `glide` are done on the left (or right) side.
+    pub fn set_glide_sets(&self, glide: u32, left: bool, sets: u32) -> Result<Session> {
+        self.change(|s| s.set_glide_sets(glide as usize, left, sets))
     }
 
     pub fn pause(&self, now_ms: i64) -> Result<Session> {
@@ -732,6 +749,7 @@ impl Engine {
             }
         });
         let breath = s.breath.as_ref().map(|b| BreathLog { rounds: b.rounds.clone() });
+        let nerve = s.nerve.clone();
         let w = Workout {
             id: id.clone(),
             kind: s.kind,
@@ -745,6 +763,7 @@ impl Engine {
             gps,
             timer,
             breath,
+            nerve,
         };
         if update_routine {
             if let Some(l) = &w.lifting {
@@ -827,6 +846,7 @@ impl Engine {
                 write_atomic(&g.track_path(id), &serde_json::to_vec(t)?)?;
             }
             db.workouts.sort_by(|a, b| b.started_at_ms.cmp(&a.started_at_ms));
+            db.upgrade();
             g.db = db;
         } else {
             macro_rules! merge {
@@ -973,6 +993,18 @@ pub fn kind_counts_steps(kind: WorkoutKind) -> bool {
 #[uniffi::export]
 pub fn kind_uses_speed(kind: WorkoutKind) -> bool {
     kind.uses_speed()
+}
+
+/// The nerve glides Evolve knows, with their instructions.
+#[uniffi::export]
+pub fn glide_catalogue() -> Vec<GlideInfo> {
+    glides::catalogue()
+}
+
+/// How gently to glide, said with every glide.
+#[uniffi::export]
+pub fn glide_caution() -> String {
+    glides::GLIDE_CAUTION.to_string()
 }
 
 #[uniffi::export]

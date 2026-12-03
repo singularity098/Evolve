@@ -151,6 +151,10 @@ pub fn headline(w: &Workout, s: &Settings) -> String {
             let best = w.breath.as_ref().map(|b| b.rounds.iter().map(|r| r.hold_secs).fold(0.0, f64::max)).unwrap_or(0.0);
             format!("{rounds} rounds · best hold {}", duration(best))
         }
+        WorkoutKind::NerveGlide => {
+            let sets = w.nerve.as_ref().map(|n| n.sets_done()).unwrap_or(0);
+            format!("{dur} · {sets} {}", if sets == 1 { "set" } else { "sets" })
+        }
     }
 }
 

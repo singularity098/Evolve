@@ -275,6 +275,14 @@ object EvolveIcons {
             line = "M 3 9 L 14.5 9 A 2.8 2.8 0 1 0 11.8 5.5 M 3 13 L 18 13 A 2.8 2.8 0 1 1 15.3 16.5 M 3 17 L 9.5 17",
         )
     }
+    /** Nerve gliding: a nerve, sliding, with its branching end. */
+    val Nerve: ImageVector by lazy {
+        icon(
+            "Nerve",
+            line = "M 3 13 C 5.5 8.5 7.5 17.5 10.5 13 C 13 9 14.5 15 17 12 M 17 12 L 20.5 8.5 M 17 12 L 21 12.5 M 17 12 L 19.5 16 M 2.5 7 L 6 7 M 4.5 5.2 L 6 7 L 4.5 8.8",
+            weight = 1.8f,
+        )
+    }
     val Scale: ImageVector by lazy {
         icon(
             "Scale",
