@@ -27,13 +27,15 @@ private data class LegPose(val shin: Float, val foot: Float, val gaze: Float)
 private val ArmGlides = mapOf(
     // Elbow bent, palm up, head away → elbow straight, wrist back, head towards the arm.
     "median" to (ArmPose(0f, 12f, -75f, -75f, -20f) to ArmPose(0f, 12f, 12f, 80f, 24f)),
-    // Arm straight out, palm down → elbow bent, hand to the ear, head towards it.
-    "ulnar" to (ArmPose(0f, 0f, 0f, 0f, -18f) to ArmPose(0f, 0f, -115f, -165f, 26f)),
-    // Arm by the side → shoulder eased down, arm a little out and back, wrist curled, head towards it.
+    // Arm straight out, palm up, an "OK" sign → elbow bent out to the side, the "OK" at the eye like
+    // glasses, head tilting towards it.
+    "ulnar" to (ArmPose(0f, 0f, 0f, 0f, -18f) to ArmPose(0f, -10f, -162f, -144f, 26f)),
+    // Arm by the side → turned in, wrist bent (the waiter's tip), arm a little back, head towards it.
     "radial" to (ArmPose(0f, 78f, 78f, 78f, -16f) to ArmPose(3f, 66f, 66f, 135f, 24f)),
 )
 
-private val LegGlide = LegPose(90f, 0f, 40f) to LegPose(8f, -78f, -35f)
+// Knee bent, toes pointed, chin down → knee straight, toes pulled up, looking up.
+private val LegGlide = LegPose(90f, 55f, 40f) to LegPose(8f, -100f, -35f)
 
 private fun lerp(a: Float, b: Float, t: Float) = a + (b - a) * t
 
@@ -64,7 +66,7 @@ fun GlideFigure(id: String, look: Look, modifier: Modifier) {
                 lerp(a.shoulderDrop, b.shoulderDrop, t), lerp(a.upper, b.upper, t), lerp(a.fore, b.fore, t),
                 lerp(a.hand, b.hand, t), lerp(a.head, b.head, t),
             )
-            drawArmFigure(pose, p, u, body, limb, ghost = false)
+            drawArmFigure(pose, p, u, body, limb, ghost = false, ring = id == "ulnar")
         } else {
             val (a, b) = LegGlide
             drawLegFigure(a, p, u, look.text.copy(alpha = 0.12f), SolidGhost, ghost = true)
@@ -81,7 +83,10 @@ private val SolidGhost: Brush? = null
 private fun DrawScope.bone(brush: Brush, from: Offset, to: Offset, w: Float) =
     drawLine(brush, from, to, strokeWidth = w, cap = StrokeCap.Round)
 
-private fun DrawScope.drawArmFigure(pose: ArmPose, p: (Float, Float) -> Offset, u: Float, body: Color, limb: Brush?, ghost: Boolean) {
+/** [ring]: the hand held in an "OK" sign, drawn as a small ring at the fingertips. */
+private fun DrawScope.drawArmFigure(
+    pose: ArmPose, p: (Float, Float) -> Offset, u: Float, body: Color, limb: Brush?, ghost: Boolean, ring: Boolean = false,
+) {
     val w = 3.2f * u
     val b = Brush.linearGradient(listOf(body, body))
     val neck = p(50f, 31f)
@@ -112,6 +117,7 @@ private fun DrawScope.drawArmFigure(pose: ArmPose, p: (Float, Float) -> Offset, 
     bone(armBrush, elbow, wrist, aw)
     bone(armBrush, wrist, tip, aw)
     if (!ghost) drawCircle(armBrush, 1.9f * u, wrist)
+    if (ring) drawCircle(armBrush, 2.2f * u, tip, style = Stroke(1.4f * u))
 }
 
 private fun DrawScope.drawLegFigure(pose: LegPose, p: (Float, Float) -> Offset, u: Float, body: Color, limb: Brush?, ghost: Boolean) {

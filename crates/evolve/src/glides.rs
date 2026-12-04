@@ -53,9 +53,10 @@ pub fn catalogue() -> Vec<GlideInfo> {
             "Ulnar nerve glide",
             "Inside of the elbow, little and ring fingers",
             "Stand or sit tall. Raise the arm out to the side at shoulder height, elbow straight, \
-             palm facing down. Head upright.",
+             palm up, and make an \"OK\" sign with the thumb and first finger. Head upright.",
             &[
-                "Bend the elbow and turn the palm up towards your face, bringing the hand near the ear, wrist bent back,",
+                "Bend the elbow and turn the hand over, bringing the \"OK\" up to your eye like a pair of glasses, \
+                 the other fingers tucked along the jaw, elbow pointing out to the side,",
                 "while tilting your head towards that hand.",
                 "Then straighten the arm back out to the side as the head tilts away.",
             ],
@@ -64,9 +65,11 @@ pub fn catalogue() -> Vec<GlideInfo> {
             "radial",
             "Radial nerve glide",
             "Back of the forearm and hand, thumb side",
-            "Stand tall, the arm hanging by your side, elbow straight, palm facing your body. Head upright.",
+            "Stand tall, the arm hanging by your side, elbow straight, palm facing your body, \
+             shoulder relaxed. Head upright.",
             &[
-                "Ease the shoulder down, turn the palm to face backwards and curl the wrist and fingers down,",
+                "Turn the arm in so the palm faces backwards, then bend the wrist so the palm faces up and behind you, \
+                 like a waiter sneaking a tip, easing the arm a little back,",
                 "while tilting your head towards that arm.",
                 "Then relax the wrist and turn the palm back as the head tilts away.",
             ],
@@ -80,7 +83,7 @@ pub fn catalogue() -> Vec<GlideInfo> {
             &[
                 "Straighten one knee, pulling the toes up towards you,",
                 "while lifting your chin to look up at the ceiling.",
-                "Then bend the knee back down, toes relaxed, as you bring the chin down towards the chest.",
+                "Then bend the knee back down and point the toes away, as you bring the chin down towards the chest.",
             ],
         ),
     ]
