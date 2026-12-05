@@ -53,12 +53,12 @@ pub fn catalogue() -> Vec<GlideInfo> {
             "Ulnar nerve glide",
             "Inside of the elbow, little and ring fingers",
             "Stand or sit tall. Make an \"OK\" sign with the thumb and first finger and rest the other, \
-             outstretched fingers on your chin, elbow out to the side. Head facing forward.",
+             outstretched fingers on your chin, elbow out to the side. Head upright.",
             &[
                 "Raise the \"OK\" up to your eye like a mask, the other fingers staying along the jaw, \
                  the elbow lifting out to the side,",
-                "while turning your head towards that hand.",
-                "Then lower the hand back to the chin as the head turns back to the front.",
+                "while tilting your head towards that hand (ear to shoulder).",
+                "Then lower the hand back to the chin as the head comes back upright.",
             ],
         ),
         glide(

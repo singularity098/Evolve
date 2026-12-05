@@ -18,13 +18,8 @@ import kotlin.math.sin
 // as the glide is done (two seconds each way), the limb that glides painted in the theme's colours.
 // Faint ghosts mark both ends of the movement. Drawn on a 100 x 100 grid, scaled to fit.
 
-/**
- * An arm glide, seen from the front. Angles in degrees: 0 points right, 90 down. [head] tilts the
- * head (ear to shoulder); [turn] turns it towards the arm, 0 facing forward to 1 turned.
- */
-private data class ArmPose(
-    val shoulderDrop: Float, val upper: Float, val fore: Float, val hand: Float, val head: Float, val turn: Float = 0f,
-)
+/** An arm glide, seen from the front. Angles in degrees: 0 points right, 90 down. */
+private data class ArmPose(val shoulderDrop: Float, val upper: Float, val fore: Float, val hand: Float, val head: Float)
 
 /** The seated sciatic glide, seen from the side: the shin, the foot and where the eyes look. */
 private data class LegPose(val shin: Float, val foot: Float, val gaze: Float)
@@ -32,9 +27,9 @@ private data class LegPose(val shin: Float, val foot: Float, val gaze: Float)
 private val ArmGlides = mapOf(
     // Elbow bent, palm up, head away → elbow straight, wrist back, head towards the arm.
     "median" to (ArmPose(0f, 12f, -75f, -75f, -20f) to ArmPose(0f, 12f, 12f, 80f, 24f)),
-    // An "OK" sign, the other fingers resting on the chin, elbow out, facing forward → the "OK" raised
-    // to the eye like a mask, the fingers still along the jaw, elbow lifted, head turned towards it.
-    "ulnar" to (ArmPose(0f, 35f, -132f, -152f, 0f, 0f) to ArmPose(0f, -39f, -158f, -188f, 0f, 1f)),
+    // An "OK" sign, the other fingers resting on the chin, elbow out, head upright → the "OK" raised
+    // to the eye like a mask, the fingers still along the jaw, elbow lifted, head tilting towards it.
+    "ulnar" to (ArmPose(0f, 35f, -132f, -152f, 0f) to ArmPose(0f, -25f, -148f, -195f, 24f)),
     // Arm by the side → turned in, wrist bent (the waiter's tip), arm a little back, head towards it.
     "radial" to (ArmPose(0f, 78f, 78f, 78f, -16f) to ArmPose(3f, 66f, 66f, 135f, 24f)),
 )
@@ -69,7 +64,7 @@ fun GlideFigure(id: String, look: Look, modifier: Modifier) {
             drawArmFigure(b, p, u, look.text.copy(alpha = 0.12f), SolidGhost, ghost = true)
             val pose = ArmPose(
                 lerp(a.shoulderDrop, b.shoulderDrop, t), lerp(a.upper, b.upper, t), lerp(a.fore, b.fore, t),
-                lerp(a.hand, b.hand, t), lerp(a.head, b.head, t), lerp(a.turn, b.turn, t),
+                lerp(a.hand, b.hand, t), lerp(a.head, b.head, t),
             )
             drawArmFigure(pose, p, u, body, limb, ghost = false, ring = id == "ulnar")
         } else {
@@ -88,10 +83,7 @@ private val SolidGhost: Brush? = null
 private fun DrawScope.bone(brush: Brush, from: Offset, to: Offset, w: Float) =
     drawLine(brush, from, to, strokeWidth = w, cap = StrokeCap.Round)
 
-/**
- * [ring]: the hand held in an "OK" sign, drawn as a small ring at the fingertips, the other fingers
- * reaching to the chin; the face is drawn too, so that the head can be seen to turn.
- */
+/** [ring]: the hand held in an "OK" sign, drawn as a small ring at the fingertips, the other fingers reaching to the chin. */
 private fun DrawScope.drawArmFigure(
     pose: ArmPose, p: (Float, Float) -> Offset, u: Float, body: Color, limb: Brush?, ghost: Boolean, ring: Boolean = false,
 ) {
@@ -114,14 +106,11 @@ private fun DrawScope.drawArmFigure(
     val head = Offset(neck.x + sin(tilt) * 10f * u, neck.y - cos(tilt) * 10f * u)
     if (!ghost) bone(b, neck, Offset(neck.x + sin(tilt) * 3f * u, neck.y - cos(tilt) * 3f * u), w)
     drawCircle(body, 7.5f * u, head, style = Stroke(if (ghost) 1.6f * u else w))
-    // The face, for a head that turns: the eyes and nose slide towards the side it turns to.
-    val face = pose.turn * 2.6f * u
-    val chin = Offset(head.x + 2f * u + face, head.y + 6.5f * u)
-    if (ring && !ghost) {
-        drawCircle(body, 1.2f * u, Offset(head.x - 2.8f * u + face, head.y - 1.2f * u))
-        drawCircle(body, 1.2f * u, Offset(head.x + 2.8f * u + face, head.y - 1.2f * u))
-        bone(b, Offset(head.x + face * 1.2f, head.y + 0.5f * u), Offset(head.x + face * 1.5f + 0.6f * u, head.y + 2.6f * u), 1.2f * u)
-    }
+    // The chin, on the arm's side, tilting with the head.
+    val chin = Offset(
+        head.x + (2f * cos(tilt) - 6.5f * sin(tilt)) * u,
+        head.y + (2f * sin(tilt) + 6.5f * cos(tilt)) * u,
+    )
     // The arm that glides: shoulder, elbow, wrist, fingertips.
     val shoulder = p(62f, 34f + pose.shoulderDrop)
     val elbow = at(shoulder, pose.upper, 16f * u)
