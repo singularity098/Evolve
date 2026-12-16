@@ -257,6 +257,12 @@ private fun WorkoutDetail(
                                 )
                             }
                         }
+                        if (w.kind == WorkoutKind.PLANE && track.count { it.alt != null } > 1) {
+                            Column(Modifier.padding(horizontal = 14.dp)) {
+                                Text("Altitude", style = MaterialTheme.typography.titleSmall)
+                                AltitudeChart(track, s.distanceUnit, Modifier.fillMaxWidth().height(180.dp).padding(top = 8.dp))
+                            }
+                        }
                         if (track.size > 2) {
                             Row(Modifier.padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Text(

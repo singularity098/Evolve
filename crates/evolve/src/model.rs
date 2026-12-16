@@ -54,7 +54,7 @@ impl ActivityGroup {
     }
 
     pub const ALL: [ActivityGroup; 5] =
-        [ActivityGroup::BodyWork, ActivityGroup::OnFoot, ActivityGroup::Biking, ActivityGroup::Mind, ActivityGroup::Vehicles];
+        [ActivityGroup::BodyWork, ActivityGroup::Mind, ActivityGroup::OnFoot, ActivityGroup::Biking, ActivityGroup::Vehicles];
 }
 
 impl WorkoutKind {
@@ -114,14 +114,14 @@ impl WorkoutKind {
 
     pub const ALL: [WorkoutKind; 12] = [
         WorkoutKind::Lifting,
+        WorkoutKind::NerveGlide,
+        WorkoutKind::Meditation,
+        WorkoutKind::Breathing,
         WorkoutKind::Walk,
         WorkoutKind::Run,
         WorkoutKind::Hike,
         WorkoutKind::Bike,
         WorkoutKind::StationaryBike,
-        WorkoutKind::Meditation,
-        WorkoutKind::Breathing,
-        WorkoutKind::NerveGlide,
         WorkoutKind::Drive,
         WorkoutKind::Plane,
         WorkoutKind::Boat,

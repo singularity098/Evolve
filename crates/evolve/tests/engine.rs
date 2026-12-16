@@ -586,7 +586,7 @@ fn activities_gather_in_groups() {
     let names: Vec<_> = groups.iter().map(|g| g.group).collect();
     assert_eq!(
         names,
-        vec![ActivityGroup::BodyWork, ActivityGroup::OnFoot, ActivityGroup::Biking, ActivityGroup::Mind, ActivityGroup::Vehicles]
+        vec![ActivityGroup::BodyWork, ActivityGroup::Mind, ActivityGroup::OnFoot, ActivityGroup::Biking, ActivityGroup::Vehicles]
     );
     assert_eq!(groups[4].kinds, vec![WorkoutKind::Drive, WorkoutKind::Plane, WorkoutKind::Boat]);
     assert_eq!(groups[0].kinds, vec![WorkoutKind::Lifting, WorkoutKind::NerveGlide]);

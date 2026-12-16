@@ -21,8 +21,8 @@ on a GPS activity's map, which takes the drag for itself):
   (days in a row with an activity) and your latest body weight. Choose
   today's activity, gathered in groups that open with a tap on their
   heading (all folded away when the app starts): *Body* (weights, nerve
-  gliding), *On foot* (walk, run, hike), *Bike* (bike ride, stationary
-  bike), *Mind* (meditation, breathing) and *Vehicle* (car, plane and boat
+  gliding), *Mind* (meditation, breathing), *On foot* (walk, run, hike),
+  *Bike* (bike ride, stationary bike) and *Vehicle* (car, plane and boat
   rides). The order button
   beside the heading sorts them: the standard order, most used, most
   recent, A to Z, or arranged by hand (the groups, and the activities in
@@ -99,7 +99,8 @@ on a GPS activity's map, which takes the drag for itself):
   exercise: they stay out of the week's count, the streak and the graphs.
   They're in the history and the calendar. A plane's fixes are kept up to
   the speed of sound (GPS works in flight mode, with a window seat), and a
-  plane ride shows its altitude as it flies and the highest it went after. Their
+  plane ride shows its altitude as it flies, and after, the highest it went
+  and a graph of its altitude over the flight. Their
   tracks are thinned as they're saved, to within 5 m of the way they went:
   a long drive or a flight is mostly straight lines, so that keeps a small
   part of the points, and the map looks the same. Car and plane rides
