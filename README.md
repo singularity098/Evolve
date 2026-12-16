@@ -19,15 +19,23 @@ on a GPS activity's map, which takes the drag for itself):
 
 * **Home**: a greeting and the date, then this week's count, your streak
   (days in a row with an activity) and your latest body weight. Choose
-  today's activity (the order button beside the heading sorts them: the
-  standard order, most used, most recent, A to Z, or arranged by hand), log
-  your body weight (any day, active or not), or enter a past activity by
-  hand. Today's activities are listed at the bottom.
+  today's activity, gathered in groups that fold away with a tap on their
+  heading: *Body work* (weights, nerve gliding), *On foot* (walk, run,
+  hike), *Biking* (bike ride, stationary bike), *Mind* (meditation,
+  breathing) and *Vehicles* (car, plane and boat rides). The order button
+  beside the heading sorts them: the standard order, most used, most
+  recent, A to Z, or arranged by hand (the groups, and the activities in
+  each); a group comes where its first activity would. Log your body weight
+  (any day, active or not), enter a past activity by hand, or draw a past
+  trip on a map. Today's activities are listed at the bottom.
 * **In progress**: the activity under way (greyed out when there isn't one).
 * **History**: every activity, newest first, filtered by kind or searched by
   name and notes. Tap one for everything about it: the map of a hike (pan
   and zoom it), steps a minute, every set of a lift, each breath hold. Rename, add notes, delete, or save a
-  GPS track as GPX.
+  GPS track as GPX. **Fewer points…** thins a track to take less room: a
+  slider sets how closely it must keep to the way it went (from 1 m to
+  1 km), the map shows the result and the points and size it would keep,
+  and the distance and times stay as recorded.
 * **Graphs**: body weight; for any exercise its heaviest set, estimated
   one-rep max, volume and reps; lifting volume; distance, pace, speed,
   climb, steps and duration (by kind); longest and average breath hold;
@@ -84,11 +92,28 @@ on a GPS activity's map, which takes the drag for itself):
   Walks, runs and hikes also count steps with the phone's pedometer (if it has
   one, and with the physical activity permission): shown live, in the
   notification and the history (with steps a minute), and graphed.
-* **Boat ride, car ride.** Mapped and measured like the others (speed, not
-  pace; they never pause themselves for going fast, though coming back to
-  the start and standing still does), but they're trips, not
+* **Car ride, plane ride, boat ride.** Mapped and measured like the others
+  (speed, not pace; they never pause themselves for going fast, though
+  coming back to the start and standing still does), but they're trips, not
   exercise: they stay out of the week's count, the streak and the graphs.
-  They're in the history and the calendar.
+  They're in the history and the calendar. A plane's fixes are kept up to
+  the speed of sound (GPS works in flight mode, with a window seat). Their
+  tracks are thinned as they're saved, to within 5 m of the way they went:
+  a long drive or a flight is mostly straight lines, so that keeps a small
+  part of the points, and the map looks the same. Car and plane rides
+  don't download the offline map as they go (a fresh 20-mile square every
+  few minutes, or seconds in the air, would be hundreds of megabytes over a
+  long trip); the map still loads what you look at.
+* **A past trip, drawn on a map** (Home → *Past trip on a map*): a drive,
+  safari, flight or walk that wasn't recorded. Tap the map, or find an
+  address or a place by name, for each place it went through, in order.
+  With *Follow the roads* on (car, bike, on foot) the way between them
+  follows roads or paths ([FOSSGIS's OSRM](https://routing.openstreetmap.de),
+  the directions openstreetmap.org uses); switched off, the next leg is
+  straight, for off-road tracks; planes and boats always go straight (a
+  flight along the great circle). Then the day, the time it started and how
+  long it took (guessed from the route), and a name (from where it started
+  and ended). It's saved with its map like a recorded one.
 * **Stationary bike.** A free-ride stopwatch, a countdown, or an interval
   program: blocks of timed intervals, each block repeated as many times as
   you like. For example: get ready 10 s, warm-up 5 min, then 5 × (all out

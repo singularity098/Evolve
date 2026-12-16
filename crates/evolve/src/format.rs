@@ -126,7 +126,8 @@ pub fn headline(w: &Workout, s: &Settings) -> String {
         | WorkoutKind::Bike
         | WorkoutKind::StationaryBike
         | WorkoutKind::Boat
-        | WorkoutKind::Drive => {
+        | WorkoutKind::Drive
+        | WorkoutKind::Plane => {
             match w.distance() {
                 Some(d) if d > 0.0 => {
                     let rate = if w.kind.uses_speed() {

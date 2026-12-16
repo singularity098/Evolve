@@ -55,6 +55,9 @@ class Store(private val context: Context) {
     /** The last fix, kept or not (the "you are here" dot). */
     val location = MutableStateFlow<Location?>(null)
 
+    /** Home shows the map to draw a past trip on (it takes sideways drags for itself). */
+    val drawingRoute = MutableStateFlow(false)
+
     /** Short messages for the snackbar. */
     val messages = MutableSharedFlow<String>(extraBufferCapacity = 16)
     /** A workout to show in the History tab (after saving one, or from the calendar). */

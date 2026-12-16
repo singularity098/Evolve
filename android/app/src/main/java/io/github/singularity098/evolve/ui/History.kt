@@ -49,7 +49,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.singularity098.evolve.Store
 import io.github.singularity098.evolve.core.HistoryFilter
 import io.github.singularity098.evolve.core.TimerMode
+import io.github.singularity098.evolve.core.ThinPreview
 import io.github.singularity098.evolve.core.Workout
+import androidx.compose.material3.Slider
+import androidx.compose.runtime.LaunchedEffect
+import kotlinx.coroutines.delay
 import io.github.singularity098.evolve.core.WorkoutKind
 import io.github.singularity098.evolve.core.formatDistance
 import io.github.singularity098.evolve.core.formatDuration
@@ -166,11 +170,19 @@ private fun WorkoutDetail(
     val s = store.settings
     var editing by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
-    val track = remember(w.id) { if (w.gps != null) store.engine.track(w.id) else emptyList() }
+    // Read again when the workout changes (its track thinned, say).
+    val track = remember(w) { if (w.gps != null) store.engine.track(w.id) else emptyList() }
+    var thinning by rememberSaveable(w.id) { mutableStateOf(false) }
     // As Settings say unless the sun/moon button pins light or dark; kept between the small and the full-screen map.
     var pinned by rememberSaveable(w.id) { mutableStateOf<Boolean?>(null) }
     val mapStyle = rememberMapStyle(s, pinned)
 
+    if (mapOpen && thinning && track.size > 2) {
+        val close = { thinning = false; onMapOpen(false) }
+        BackHandler { close() }
+        ThinTrack(store, w, mapStyle, onClose = close)
+        return
+    }
     if (mapOpen && track.isNotEmpty()) {
         BackHandler { onMapOpen(false) }
         FullMap(track, mapStyle, onDark = { pinned = it }, onClose = { onMapOpen(false) })
@@ -227,7 +239,7 @@ private fun WorkoutDetail(
                             if (kindUsesSpeed(w.kind)) Stat(formatSpeed(g.distanceM, g.movingSecs, s.distanceUnit), "avg speed", Modifier.weight(1f))
                             else Stat(formatPace(g.distanceM, g.movingSecs, s.distanceUnit), "pace", Modifier.weight(1f))
                             Stat(formatDuration(g.movingSecs), "moving", Modifier.weight(1f))
-                            if (w.kind != WorkoutKind.BOAT) Stat(formatElevation(g.elevationGainM, s.distanceUnit), "climb", Modifier.weight(1f))
+                            if (w.kind != WorkoutKind.BOAT && w.kind != WorkoutKind.PLANE) Stat(formatElevation(g.elevationGainM, s.distanceUnit), "climb", Modifier.weight(1f))
                         }
                         g.steps?.takeIf { it > 0u }?.let { n ->
                             Row {
@@ -238,6 +250,17 @@ private fun WorkoutDetail(
                                     "steps/min",
                                     Modifier.weight(1f),
                                 )
+                            }
+                        }
+                        if (track.size > 2) {
+                            Row(Modifier.padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    "${formatNumber(track.size.toDouble(), 0u)} points on the map",
+                                    Modifier.weight(1f),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                TextButton(onClick = { thinning = true; onMapOpen(true) }) { Text("Fewer points…") }
                             }
                         }
                         if (!kindIsFitness(w.kind)) {
@@ -429,5 +452,83 @@ private fun FullMap(track: List<io.github.singularity098.evolve.core.TrackPoint>
                 Icon(EvolveIcons.Fit, "Show the whole trail")
             }
         }
+    }
+}
+
+/** Bytes as "820 KB" or "3.4 MB". */
+private fun sizeLabel(bytes: Long): String = when {
+    bytes < 1_000 -> "$bytes bytes"
+    bytes < 1_000_000 -> "${formatNumber(bytes / 1_000.0, 0u)} KB"
+    else -> "${formatNumber(bytes / 1_000_000.0, 1u)} MB"
+}
+
+/** How closely the thinned track keeps to the way it went, from the slider (0 to 1): none, then 1 m to 1 km. */
+private fun toleranceAt(p: Float): Double = if (p <= 0f) 0.0 else Math.pow(1000.0, p.toDouble())
+
+/**
+ * A saved track with fewer points, to take less room (on the phone and in
+ * exports): the slider sets how closely it must keep to the way it went,
+ * and the map shows the result before it's kept. The distance, times and
+ * climb stay as they were measured.
+ */
+@Composable
+private fun ThinTrack(store: Store, w: Workout, style: MapStyle, onClose: () -> Unit) {
+    val s = store.settings
+    var p by rememberSaveable { mutableStateOf(0f) }
+    var preview by remember { mutableStateOf<ThinPreview?>(null) }
+    var confirm by remember { mutableStateOf(false) }
+    val tolerance = toleranceAt(p)
+    LaunchedEffect(p) {
+        if (preview != null) delay(120)
+        preview = store.ask { thinPreview(w.id, tolerance) }
+    }
+    Box(Modifier.fillMaxSize()) {
+        preview?.let { TrailMap(it.points, null, Modifier.fillMaxSize(), style = style) }
+        FilledTonalIconButton(
+            onClick = onClose,
+            modifier = Modifier.align(Alignment.TopStart).statusBarsPadding().padding(12.dp).size(48.dp),
+        ) { Icon(EvolveIcons.Back, "Back") }
+        Panel(Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().padding(12.dp)) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Fewer points", style = MaterialTheme.typography.titleMedium)
+                val v = preview
+                Text(
+                    if (v == null) "…" else "${formatNumber(v.kept.toDouble(), 0u)} of ${formatNumber(v.total.toDouble(), 0u)} points · " +
+                        "${sizeLabel(v.bytes.toLong())} of ${sizeLabel(v.totalBytes.toLong())}",
+                    style = MaterialTheme.typography.bodyLarge,
+                )
+                Text(
+                    if (tolerance == 0.0) "Every point, as recorded."
+                    else "Kept within ${formatElevation(tolerance, s.distanceUnit)} of the way it went: straight stretches lose their points, bends keep them.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Slider(p, { p = it })
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "The distance and times stay as recorded.",
+                        Modifier.weight(1f),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    TextButton(onClick = { confirm = true }, enabled = v != null && v.kept < v.total) { Text("Keep this") }
+                }
+            }
+        }
+    }
+    if (confirm) {
+        val v = preview
+        ConfirmDialog(
+            "Keep ${formatNumber((v?.kept ?: 0u).toDouble(), 0u)} points?",
+            "The others are gone for good (an export you made keeps them).",
+            "Keep",
+            onConfirm = {
+                confirm = false
+                store.act { thinTrack(w.id, tolerance) }
+                store.say("Thinned")
+                onClose()
+            },
+            onClose = { confirm = false },
+        )
     }
 }

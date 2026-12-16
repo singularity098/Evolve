@@ -38,6 +38,7 @@ import io.github.singularity098.evolve.core.Intensity
 import io.github.singularity098.evolve.core.Session
 import io.github.singularity098.evolve.core.TimerMode
 import io.github.singularity098.evolve.core.TrackPoint
+import io.github.singularity098.evolve.core.WorkoutKind
 import io.github.singularity098.evolve.core.formatDistance
 import io.github.singularity098.evolve.core.formatDuration
 import io.github.singularity098.evolve.core.formatWeight
@@ -285,7 +286,12 @@ class WorkoutService : Service() {
         )
         if (autoPaused) onAutoPaused()
         if (loc.hasAccuracy() && loc.accuracy < 50) {
-            MapCache.ensure(this, loc.latitude, loc.longitude, store.settings.mapCacheMiles, MapStylesToCache)
+            // Not on a drive or a flight: it would fetch a fresh 20-mile square every few
+            // minutes (every few seconds in the air), hundreds of megabytes over a long trip.
+            // The map still loads what's looked at, as it always does.
+            if (s.kind != WorkoutKind.DRIVE && s.kind != WorkoutKind.PLANE) {
+                MapCache.ensure(this, loc.latitude, loc.longitude, store.settings.mapCacheMiles, MapStylesToCache)
+            }
             if (!placeAsked && s.gps?.placeName.isNullOrEmpty()) {
                 placeAsked = true
                 val lat = loc.latitude

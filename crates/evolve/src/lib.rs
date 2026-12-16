@@ -95,6 +95,70 @@ pub struct GpsUpdate {
     pub paused: bool,
 }
 
+/// A place on the map: one of a route's stops, or a point along its way.
+#[derive(Debug, Clone, Copy, PartialEq, uniffi::Record)]
+pub struct LatLon {
+    pub lat: f64,
+    pub lon: f64,
+}
+
+/// A saved track as it would be with fewer points (see [Engine::thin_preview]).
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct ThinPreview {
+    pub points: Vec<TrackPoint>,
+    pub kept: u32,
+    pub total: u32,
+    /// What the track takes on the phone (and in an export), thinned and as it is.
+    pub bytes: u64,
+    pub total_bytes: u64,
+}
+
+/// A car, plane or boat ride's track is thinned to this as it's saved: the
+/// points on straight stretches go (most of a long drive's or a flight's),
+/// and what's left is within a few metres of the way it went.
+pub const VEHICLE_THIN_M: f64 = 5.0;
+
+/// A leg of a drawn route longer than this follows the great circle (a flight).
+const GREAT_CIRCLE_FROM_M: f64 = 20_000.0;
+
+/// The track of a route drawn after the fact: its stops in order, the long
+/// legs along great circles, and times spread over the duration by distance.
+pub fn route_track(points: &[LatLon], started_at_ms: i64, duration_secs: f64) -> Vec<TrackPoint> {
+    let mut way: Vec<(f64, f64)> = vec![];
+    for w in points.windows(2) {
+        let (a, b) = (w[0], w[1]);
+        let leg = if geo::haversine_m(a.lat, a.lon, b.lat, b.lon) > GREAT_CIRCLE_FROM_M {
+            geo::great_circle(a.lat, a.lon, b.lat, b.lon, GREAT_CIRCLE_FROM_M / 2.0)
+        } else {
+            vec![(a.lat, a.lon), (b.lat, b.lon)]
+        };
+        for p in leg {
+            if way.last() != Some(&p) {
+                way.push(p);
+            }
+        }
+    }
+    if points.len() == 1 {
+        way.push((points[0].lat, points[0].lon));
+    }
+    let mut along = vec![0.0];
+    for w in way.windows(2) {
+        along.push(along.last().unwrap() + geo::haversine_m(w[0].0, w[0].1, w[1].0, w[1].1));
+    }
+    let total = along.last().copied().unwrap_or(0.0);
+    way.iter()
+        .zip(along)
+        .map(|(&(lat, lon), d)| TrackPoint {
+            lat,
+            lon,
+            alt: None,
+            t_ms: started_at_ms + if total > 0.0 { (duration_secs * 1000.0 * d / total) as i64 } else { 0 },
+            accuracy: 0.0,
+            seg: 0,
+        })
+        .collect()
+}
+
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct ImportResult {
     pub workouts: u32,
@@ -428,6 +492,80 @@ impl Engine {
         g.save()
     }
 
+    /// A saved track with fewer points: within `tolerance_m` metres of the
+    /// way it went (0 keeps them all). Nothing is changed; see [Engine::thin_track].
+    pub fn thin_preview(&self, id: String, tolerance_m: f64) -> ThinPreview {
+        let track = self.lock().load_track(&id);
+        let points = geo::simplify(&track, tolerance_m);
+        let size = |t: &[TrackPoint]| serde_json::to_vec(t).map(|b| b.len() as u64).unwrap_or(0);
+        ThinPreview { kept: points.len() as u32, total: track.len() as u32, bytes: size(&points), total_bytes: size(&track), points }
+    }
+
+    /// Thins a saved track for good (see [Engine::thin_preview]); the
+    /// distance, time and climb stay as they were measured. Returns the
+    /// points kept.
+    pub fn thin_track(&self, id: String, tolerance_m: f64) -> Result<u32> {
+        let mut g = self.lock();
+        let track = g.load_track(&id);
+        if track.is_empty() {
+            return Ok(0);
+        }
+        let thin = geo::simplify(&track, tolerance_m);
+        write_atomic(&g.track_path(&id), &serde_json::to_vec(&thin)?)?;
+        if let Some(gps) = g.db.workouts.iter_mut().find(|w| w.id == id).and_then(|w| w.gps.as_mut()) {
+            gps.point_count = thin.len() as u32;
+        }
+        g.save()?;
+        Ok(thin.len() as u32)
+    }
+
+    /// A trip entered after the fact on a map (a drive or a safari that
+    /// wasn't recorded): its way, as stops in order or a road route's
+    /// points, becomes the track, with the distance measured along it.
+    pub fn log_route(
+        &self,
+        kind: WorkoutKind,
+        name: String,
+        started_at_ms: i64,
+        duration_secs: f64,
+        points: Vec<LatLon>,
+        notes: String,
+    ) -> Result<String> {
+        if points.len() < 2 {
+            return Err(EvolveError::BadData { msg: "A route needs at least two places".into() });
+        }
+        let track = route_track(&points, started_at_ms, duration_secs);
+        let mut g = self.lock();
+        let id = new_id();
+        let name = if name.trim().is_empty() { kind.label().to_string() } else { name.trim().to_string() };
+        write_atomic(&g.track_path(&id), &serde_json::to_vec(&track)?)?;
+        g.insert_workout(Workout {
+            id: id.clone(),
+            kind,
+            name,
+            started_at_ms,
+            duration_secs,
+            notes,
+            manual: true,
+            distance_m: None,
+            lifting: None,
+            gps: Some(GpsLog {
+                distance_m: geo::track_length_m(&track),
+                elevation_gain_m: 0.0,
+                moving_secs: duration_secs,
+                start_lat: points[0].lat,
+                start_lon: points[0].lon,
+                point_count: track.len() as u32,
+                steps: None,
+            }),
+            timer: None,
+            breath: None,
+            nerve: None,
+        });
+        g.save()?;
+        Ok(id)
+    }
+
     /// A workout entered after the fact (a meditation timed elsewhere, say).
     pub fn log_manual(
         &self,
@@ -663,6 +801,13 @@ impl Engine {
         stats::order_kinds(&g.db.workouts, sort, &order)
     }
 
+    /// The same, gathered in their groups (car, plane and boat under
+    /// Vehicles, and so on), the groups in the order of their first activity.
+    pub fn home_groups(&self, sort: ActivitySort, order: Vec<WorkoutKind>) -> Vec<KindGroup> {
+        let g = self.lock();
+        stats::group_kinds(&stats::order_kinds(&g.db.workouts, sort, &order))
+    }
+
     pub fn set_place_name(&self, name: String) -> Result<Session> {
         self.change(|s| {
             if let Some(g) = s.gps.as_mut() {
@@ -783,7 +928,9 @@ impl Engine {
         }
         if w.gps.is_some() && !g.track.is_empty() {
             let path = g.track_path(&id);
-            write_atomic(&path, &serde_json::to_vec(&g.track)?)?;
+            // A long drive or a flight is mostly straight lines: no need for a point a second.
+            let track = if w.kind.is_vehicle() { geo::simplify(&g.track, VEHICLE_THIN_M) } else { g.track.clone() };
+            write_atomic(&path, &serde_json::to_vec(&track)?)?;
         }
         g.insert_workout(w);
         g.save()?;
@@ -977,10 +1124,35 @@ pub fn kind_uses_gps(kind: WorkoutKind) -> bool {
     kind.uses_gps()
 }
 
-/// Counts towards the trends: not a boat or car ride.
+/// Counts towards the trends: not a car, plane or boat ride.
 #[uniffi::export]
 pub fn kind_is_fitness(kind: WorkoutKind) -> bool {
     kind.is_fitness()
+}
+
+/// A car, plane or boat ride.
+#[uniffi::export]
+pub fn kind_is_vehicle(kind: WorkoutKind) -> bool {
+    kind.is_vehicle()
+}
+
+/// The group it's in on Home.
+#[uniffi::export]
+pub fn kind_group(kind: WorkoutKind) -> ActivityGroup {
+    kind.group()
+}
+
+/// The way a route drawn through these points is saved: its long legs
+/// (a flight's) along great circles. For showing it as it will be.
+#[uniffi::export]
+pub fn route_way(points: Vec<LatLon>) -> Vec<LatLon> {
+    route_track(&points, 0, 0.0).into_iter().map(|p| LatLon { lat: p.lat, lon: p.lon }).collect()
+}
+
+/// How far a route goes through its points, in metres.
+#[uniffi::export]
+pub fn route_length_m(points: Vec<LatLon>) -> f64 {
+    points.windows(2).map(|w| geo::haversine_m(w[0].lat, w[0].lon, w[1].lat, w[1].lon)).sum()
 }
 
 /// The pedometer runs for it: a walk, run or hike.
@@ -989,7 +1161,7 @@ pub fn kind_counts_steps(kind: WorkoutKind) -> bool {
     kind.counts_steps()
 }
 
-/// Shown as a speed rather than a pace: rides, boat and car.
+/// Shown as a speed rather than a pace: rides, and car, plane and boat rides.
 #[uniffi::export]
 pub fn kind_uses_speed(kind: WorkoutKind) -> bool {
     kind.uses_speed()

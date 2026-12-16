@@ -1,5 +1,10 @@
 package io.github.singularity098.evolve.ui
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import io.github.singularity098.evolve.core.KindGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.Image
@@ -68,7 +73,7 @@ private fun tileDetail(k: WorkoutKind) = when (k) {
     WorkoutKind.MEDITATION -> "A quiet timer"
     WorkoutKind.BREATHING -> "Breath-hold rounds"
     WorkoutKind.NERVE_GLIDE -> "Gentle nerve flossing"
-    WorkoutKind.BOAT, WorkoutKind.DRIVE -> "A trip, kept out of trends"
+    WorkoutKind.BOAT, WorkoutKind.DRIVE, WorkoutKind.PLANE -> "A trip, kept out of trends"
 }
 
 private val SortChoices = listOf(
@@ -93,9 +98,10 @@ fun HomeScreen(store: Store, host: Host) {
 
     val today = LocalDate.now()
     val everything = remember(version) { store.engine.history(HistoryFilter(emptyList(), "")) }
-    // Boat and car rides are trips, not exercise: they don't count towards the week or the streak.
+    // Car, plane and boat rides are trips, not exercise: they don't count towards the week or the streak.
     val history = remember(everything) { everything.filter { kindIsFitness(it.kind) } }
-    val kinds = remember(version, s.activitySort, s.activityOrder) { store.engine.homeKinds(s.activitySort, s.activityOrder) }
+    val groups = remember(version, s.activitySort, s.activityOrder) { store.engine.homeGroups(s.activitySort, s.activityOrder) }
+    val drawing by store.drawingRoute.collectAsStateWithLifecycle()
     val weights = remember(version) { store.engine.bodyWeights() }
     val weekStart = today.with(TemporalAdjusters.previousOrSame(WeekStart))
     val thisWeek = history.count { !localDate(it.startedAtMs).isBefore(weekStart) }
@@ -119,6 +125,12 @@ fun HomeScreen(store: Store, host: Host) {
             kindUsesGps(k) -> host.withLocation(kindCountsSteps(k)) { store.start { startGps(k, now) } }
             k == WorkoutKind.BREATHING || k == WorkoutKind.NERVE_GLIDE || k == WorkoutKind.MEDITATION || k == WorkoutKind.LIFTING || k == WorkoutKind.STATIONARY_BIKE -> picking = k
         }
+    }
+
+    if (drawing) {
+        BackHandler { store.drawingRoute.value = false }
+        RoutePlanner(store, onClose = { store.drawingRoute.value = false })
+        return
     }
 
     LazyVerticalGrid(
@@ -204,19 +216,31 @@ fun HomeScreen(store: Store, host: Host) {
                 }
             }
         }
-        items(kinds, key = { it.name }) { k ->
-            Panel(Modifier.fillMaxWidth().height(118.dp), onClick = { pick(k) }) {
-                Column(Modifier.padding(14.dp)) {
-                    IconBadge(kindIcon(k), 42.dp)
-                    Spacer(Modifier.weight(1f))
-                    Text(tileLabel(k), style = MaterialTheme.typography.titleMedium, maxLines = 1)
-                    Text(
-                        tileDetail(k),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+        groups.forEach { g ->
+            val open = g.group !in s.collapsedGroups
+            item(key = "group:${g.group.name}", span = { GridItemSpan(2) }) {
+                GroupHeader(g, open) {
+                    store.updateSettings {
+                        it.copy(collapsedGroups = if (open) it.collapsedGroups + g.group else it.collapsedGroups - g.group)
+                    }
+                }
+            }
+            if (open) {
+                items(g.kinds, key = { it.name }) { k ->
+                    Panel(Modifier.fillMaxWidth().height(118.dp), onClick = { pick(k) }) {
+                        Column(Modifier.padding(14.dp)) {
+                            IconBadge(kindIcon(k), 42.dp)
+                            Spacer(Modifier.weight(1f))
+                            Text(tileLabel(k), style = MaterialTheme.typography.titleMedium, maxLines = 1)
+                            Text(
+                                tileDetail(k),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -243,6 +267,21 @@ fun HomeScreen(store: Store, host: Host) {
                     Column(Modifier.padding(start = 10.dp)) {
                         Text("Past activity", style = MaterialTheme.typography.titleSmall)
                         Text("Enter it by hand", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+        }
+        item(span = { GridItemSpan(2) }) {
+            Panel(Modifier.fillMaxWidth(), onClick = { store.drawingRoute.value = true }) {
+                Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    PaintedIcon(EvolveIcons.Route, Modifier.size(26.dp))
+                    Column(Modifier.padding(start = 10.dp)) {
+                        Text("Past trip on a map", style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            "A drive, flight or walk you didn't record: draw it by places or addresses",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                 }
             }
@@ -275,7 +314,7 @@ fun HomeScreen(store: Store, host: Host) {
         )
     }
     if (arranging) {
-        ArrangeActivitiesDialog(kinds, onClose = { arranging = false }) { order ->
+        ArrangeActivitiesDialog(groups, onClose = { arranging = false }) { order ->
             arranging = false
             store.updateSettings { it.copy(activitySort = ActivitySort.MANUAL, activityOrder = order) }
         }
@@ -284,31 +323,86 @@ fun HomeScreen(store: Store, host: Host) {
     manual?.let { k -> ManualWorkoutDialog(store, k, onClose = { manual = null }) }
 }
 
-/** The activities in a list, each moved up or down with its arrows; Save keeps that order. */
+/**
+ * A group's heading on Home: its name, and when folded away its activities'
+ * icons; a tap folds it away or opens it.
+ */
 @Composable
-private fun ArrangeActivitiesDialog(current: List<WorkoutKind>, onClose: () -> Unit, onSave: (List<WorkoutKind>) -> Unit) {
-    val order = remember { mutableStateListOf(*current.toTypedArray()) }
+private fun GroupHeader(g: KindGroup, open: Boolean, onToggle: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClickLabel = if (open) "Fold away" else "Open", onClick = onToggle)
+            .padding(start = 4.dp, end = 4.dp, top = 6.dp, bottom = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            g.label,
+            Modifier.weight(1f),
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (!open) {
+            g.kinds.forEach { k ->
+                Icon(kindIcon(k), null, Modifier.padding(end = 8.dp).size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        Icon(
+            if (open) EvolveIcons.ChevronUp else EvolveIcons.ChevronDown,
+            null,
+            Modifier.size(20.dp),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+/**
+ * The groups in a list, each moved up or down with its arrows, and within
+ * each its activities; Save keeps that order.
+ */
+@Composable
+private fun ArrangeActivitiesDialog(current: List<KindGroup>, onClose: () -> Unit, onSave: (List<WorkoutKind>) -> Unit) {
+    val order = remember { mutableStateListOf(*current.map { it.copy() }.toTypedArray()) }
+    fun moveKind(gi: Int, i: Int, by: Int) {
+        val ks = order[gi].kinds.toMutableList()
+        ks.add(i + by, ks.removeAt(i))
+        order[gi] = order[gi].copy(kinds = ks)
+    }
     AlertDialog(
         onDismissRequest = onClose,
         icon = { PaintedIcon(EvolveIcons.Sort) },
         title = { Text("Arrange activities") },
         text = {
-            LazyColumn(Modifier.height(420.dp)) {
-                itemsIndexed(order, key = { _, k -> k.name }) { i, k ->
-                    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(kindIcon(k), null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(tileLabel(k), Modifier.padding(start = 12.dp).weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        IconButton(onClick = { order.add(i - 1, order.removeAt(i)) }, enabled = i > 0) {
-                            Icon(EvolveIcons.ChevronUp, "Move up")
+            LazyColumn(Modifier.height(460.dp)) {
+                order.forEachIndexed { gi, g ->
+                    item(key = "g:${g.group.name}") {
+                        Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(g.label, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                            IconButton(onClick = { order.add(gi - 1, order.removeAt(gi)) }, enabled = gi > 0) {
+                                Icon(EvolveIcons.ChevronUp, "Move ${g.label} up")
+                            }
+                            IconButton(onClick = { order.add(gi + 1, order.removeAt(gi)) }, enabled = gi < order.size - 1) {
+                                Icon(EvolveIcons.ChevronDown, "Move ${g.label} down")
+                            }
                         }
-                        IconButton(onClick = { order.add(i + 1, order.removeAt(i)) }, enabled = i < order.size - 1) {
-                            Icon(EvolveIcons.ChevronDown, "Move down")
+                    }
+                    itemsIndexed(g.kinds, key = { _, k -> k.name }) { i, k ->
+                        Row(Modifier.fillMaxWidth().padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(kindIcon(k), null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(tileLabel(k), Modifier.padding(start = 12.dp).weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            IconButton(onClick = { moveKind(gi, i, -1) }, enabled = i > 0) {
+                                Icon(EvolveIcons.ChevronUp, "Move up")
+                            }
+                            IconButton(onClick = { moveKind(gi, i, 1) }, enabled = i < g.kinds.size - 1) {
+                                Icon(EvolveIcons.ChevronDown, "Move down")
+                            }
                         }
                     }
                 }
             }
         },
-        confirmButton = { TextButton(onClick = { onSave(order.toList()) }) { Text("Save") } },
+        confirmButton = { TextButton(onClick = { onSave(order.flatMap { it.kinds }) }) { Text("Save") } },
         dismissButton = { TextButton(onClick = onClose) { Text("Cancel") } },
     )
 }

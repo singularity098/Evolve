@@ -471,6 +471,7 @@ private fun kindHeadline(k: KindTotal, p: PeriodSummary, s: Settings): String {
         WorkoutKind.STATIONARY_BIKE -> if (far) "Pedalled $d indoors" else "Stationary bike"
         WorkoutKind.BOAT -> if (far) "Boated $d" else "Boat rides"
         WorkoutKind.DRIVE -> if (far) "Drove $d" else "Car rides"
+        WorkoutKind.PLANE -> if (far) "Flew $d" else "Plane rides"
         WorkoutKind.LIFTING -> if (p.liftingVolumeKg > 0) "Lifted ${formatWeight(p.liftingVolumeKg, s.weightUnit)}" else "Weights"
         WorkoutKind.MEDITATION -> "Meditated ${longTime(k.secs)}"
         WorkoutKind.NERVE_GLIDE -> "Nerve gliding"

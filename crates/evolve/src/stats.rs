@@ -110,12 +110,36 @@ pub fn order_kinds(workouts: &[Workout], sort: ActivitySort, order: &[WorkoutKin
     kinds
 }
 
+/// A group of activities on Home and its activities, in order.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct KindGroup {
+    pub group: ActivityGroup,
+    pub label: String,
+    pub kinds: Vec<WorkoutKind>,
+}
+
+/// The activities gathered in their groups. Each group keeps its
+/// activities in the order given (see [order_kinds]), and the groups come
+/// in the order of their first activity there: most used first puts the
+/// group with the most used activity first, and so on.
+pub fn group_kinds(ordered: &[WorkoutKind]) -> Vec<KindGroup> {
+    let mut groups: Vec<KindGroup> = vec![];
+    for k in ordered {
+        let g = k.group();
+        match groups.iter_mut().find(|x| x.group == g) {
+            Some(x) => x.kinds.push(*k),
+            None => groups.push(KindGroup { group: g, label: g.label().to_string(), kinds: vec![*k] }),
+        }
+    }
+    groups
+}
+
 pub fn graph(db: &Database, q: &GraphQuery) -> GraphSeries {
     let s = &db.settings;
     let wu = s.weight_unit;
     let du = s.distance_unit;
     let since = q.since_ms.unwrap_or(i64::MIN);
-    // Boat and car rides stay out of the trends unless asked for by name.
+    // Car, plane and boat rides stay out of the trends unless asked for by name.
     let mut workouts: Vec<&Workout> = db
         .workouts
         .iter()
@@ -309,7 +333,7 @@ pub struct KindTotal {
 }
 
 /// A stretch of time in numbers, for the calendar's month, year and years.
-/// Boat and car rides stay out of the totals (they're trips, not exercise)
+/// Car, plane and boat rides stay out of the totals (they're trips, not exercise)
 /// but have rows in `by_kind`.
 #[derive(Debug, Clone, PartialEq, Default, uniffi::Record)]
 pub struct PeriodSummary {

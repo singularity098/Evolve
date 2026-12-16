@@ -248,6 +248,23 @@ object EvolveIcons {
             weight = 1.7f,
         )
     }
+    /** An airliner from above, nose up: fuselage, swept wings, tailplane. */
+    val Plane: ImageVector by lazy {
+        icon(
+            "Plane",
+            line = "M 12 2.5 C 12.8 2.5 13.2 3.5 13.2 4.5 L 13.2 9.5 L 21 14 L 21 15.6 L 13.2 13.2 L 13.2 18 L 15.8 20 L 15.8 21.3 L 12 20.3 L 8.2 21.3 L 8.2 20 L 10.8 18 L 10.8 13.2 L 3 15.6 L 3 14 L 10.8 9.5 L 10.8 4.5 C 10.8 3.5 11.2 2.5 12 2.5 Z",
+            weight = 1.6f,
+        )
+    }
+    /** A route drawn through stops: a winding line, a dot at each turn. */
+    val Route: ImageVector by lazy {
+        icon(
+            "Route",
+            line = "M 4.5 18.5 L 9 9.5 L 15 14.5 L 19.5 5.5",
+            solid = "M 6.6 18.5 A 2.1 2.1 0 1 1 2.4 18.5 A 2.1 2.1 0 1 1 6.6 18.5 Z M 11.1 9.5 A 2.1 2.1 0 1 1 6.9 9.5 A 2.1 2.1 0 1 1 11.1 9.5 Z M 17.1 14.5 A 2.1 2.1 0 1 1 12.9 14.5 A 2.1 2.1 0 1 1 17.1 14.5 Z M 21.6 5.5 A 2.1 2.1 0 1 1 17.4 5.5 A 2.1 2.1 0 1 1 21.6 5.5 Z",
+            weight = 1.8f,
+        )
+    }
     /** Lines shortening downwards: put in order. */
     val Sort: ImageVector by lazy {
         icon("Sort", line = "M 4 7 L 20 7 M 4 12 L 15 12 M 4 17 L 10 17")

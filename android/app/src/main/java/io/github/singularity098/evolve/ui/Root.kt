@@ -79,6 +79,7 @@ fun EvolveRoot(store: Store, host: Host) {
         val look = LocalLook.current
         val session by store.session.collectAsStateWithLifecycle()
         val hasSession = session != null
+        val drawingRoute by store.drawingRoute.collectAsStateWithLifecycle()
         // The In progress tab is there only while a workout is under way.
         val pages = if (hasSession) Tab.entries.toList() else Tab.entries.filter { it != Tab.Workout }
         val pagesNow by rememberUpdatedState(pages)
@@ -128,6 +129,7 @@ fun EvolveRoot(store: Store, host: Host) {
         val onMap = when (pages.getOrNull(pager.currentPage)) {
             Tab.Workout -> session?.let { kindUsesGps(it.kind) } == true
             Tab.History -> historyMap && openWorkout != null
+            Tab.Home -> drawingRoute
             else -> false
         }
 

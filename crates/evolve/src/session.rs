@@ -71,17 +71,22 @@ pub fn top_speed_mps(kind: WorkoutKind) -> f64 {
         WorkoutKind::Walk | WorkoutKind::Hike => 5.5,
         // ~20 mph.
         WorkoutKind::Run => 9.0,
-        // Boat and car rides are meant to be fast: they never pause themselves.
-        WorkoutKind::Boat | WorkoutKind::Drive => f64::INFINITY,
+        // Car, plane and boat rides are meant to be fast: they never pause themselves.
+        WorkoutKind::Boat | WorkoutKind::Drive | WorkoutKind::Plane => f64::INFINITY,
         // ~45 mph: a long fast descent, at most.
         _ => 20.0,
     }
 }
 
 /// Faster than this from one fix to the next is a bad fix: no leg or bike
-/// goes 90 mph, but a car on a motorway can.
+/// goes 90 mph, but a car on a motorway can, and a plane goes faster than
+/// anything but sound.
 fn max_jump_mps(kind: WorkoutKind) -> f64 {
-    if kind.is_fitness() { 45.0 } else { 90.0 }
+    match kind {
+        WorkoutKind::Plane => 340.0,
+        k if k.is_fitness() => 45.0,
+        _ => 90.0,
+    }
 }
 
 /// How long the pace must stay too fast before the workout pauses.

@@ -395,6 +395,7 @@ fn old_settings_take_new_defaults() {
     assert_eq!(s.contrast, Contrast::Standard);
     assert_eq!(s.activity_sort, ActivitySort::Standard);
     assert!(s.activity_order.is_empty());
+    assert!(s.collapsed_groups.is_empty());
     let back: Settings = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
     assert_eq!(back, s);
 }
@@ -495,4 +496,105 @@ fn period_summary_totals_a_stretch_of_days() {
     let s = e.period_summary(10 * DAY, 20 * DAY, 120);
     assert_eq!(s.longest_streak_days, 3);
     assert_eq!(e.period_summary(50 * DAY, 60 * DAY, 0), PeriodSummary::default());
+}
+
+#[test]
+fn plane_rides_keep_fast_fixes_and_are_thinned_when_saved() {
+    let (_dir, e) = engine();
+    e.start_gps(WorkoutKind::Plane, 0).unwrap();
+    // 240 m/s (537 mph) due north for five minutes, a fix a second.
+    let deg_per_m = 1.0 / 111_195.0;
+    let p = |m: f64, t: i64| TrackPoint { lat: 40.0 + m * deg_per_m, lon: -73.97, alt: Some(10_000.0), t_ms: t, accuracy: 8.0, seg: 0 };
+    for s in 0..=300 {
+        let u = e.add_point(p(240.0 * s as f64, s * 1000)).unwrap();
+        assert!(!u.paused);
+        assert!(u.kept.is_some(), "fix {s} was dropped");
+    }
+    let gps = e.session().unwrap().gps.unwrap();
+    assert!((gps.distance_m - 72_000.0).abs() < 100.0, "{}", gps.distance_m);
+    let id = e.finish_session(301_000, "".into(), "".into(), None, false).unwrap();
+    // A straight line: only its ends are kept, but the distance is as measured.
+    assert_eq!(e.track(id.clone()).len(), 2);
+    let w = e.workout(id).unwrap();
+    assert!((w.distance().unwrap() - 72_000.0).abs() < 100.0);
+    assert!(!w.kind.is_fitness());
+}
+
+#[test]
+fn a_saved_track_can_be_thinned() {
+    let (_dir, e) = engine();
+    e.start_gps(WorkoutKind::Walk, 0).unwrap();
+    // A zigzag walk: 2 m/s east, swaying 3 m north and south every 10 s.
+    let deg = 1.0 / 111_195.0;
+    for s in 0..=600i64 {
+        let sway = if (s / 10) % 2 == 0 { 0.0 } else { 3.0 };
+        let pt = TrackPoint { lat: 40.0 + sway * deg, lon: -73.97 + 2.0 * s as f64 * deg / 0.766, alt: None, t_ms: s * 1000, accuracy: 4.0, seg: 0 };
+        e.add_point(pt).unwrap();
+    }
+    let id = e.finish_session(601_000, "".into(), "".into(), None, false).unwrap();
+    let all = e.track(id.clone()).len() as u32;
+    let distance = e.workout(id.clone()).unwrap().distance().unwrap();
+    let same = e.thin_preview(id.clone(), 0.0);
+    assert_eq!((same.kept, same.total), (all, all));
+    let fine = e.thin_preview(id.clone(), 1.0);
+    let coarse = e.thin_preview(id.clone(), 10.0);
+    assert!(coarse.kept < fine.kept && fine.kept < all, "{} {} {all}", coarse.kept, fine.kept);
+    assert!(coarse.bytes < fine.bytes && fine.bytes < fine.total_bytes);
+    // Nothing changes until it's thinned for good.
+    assert_eq!(e.track(id.clone()).len() as u32, all);
+    assert_eq!(e.thin_track(id.clone(), 10.0).unwrap(), coarse.kept);
+    assert_eq!(e.track(id.clone()).len() as u32, coarse.kept);
+    let w = e.workout(id).unwrap();
+    assert_eq!(w.gps.as_ref().unwrap().point_count, coarse.kept);
+    assert_eq!(w.distance().unwrap(), distance);
+}
+
+#[test]
+fn a_route_drawn_after_the_fact() {
+    let (_dir, e) = engine();
+    let stops = vec![LatLon { lat: -24.0, lon: 31.5 }, LatLon { lat: -24.01, lon: 31.5 }, LatLon { lat: -24.01, lon: 31.51 }];
+    assert!(e.log_route(WorkoutKind::Drive, "".into(), 1_000, 3600.0, stops[..1].to_vec(), "".into()).is_err());
+    let id = e.log_route(WorkoutKind::Drive, "Safari".into(), 1_000, 3600.0, stops.clone(), "Lions".into()).unwrap();
+    let w = e.workout(id.clone()).unwrap();
+    assert_eq!(w.name, "Safari");
+    assert!(w.manual);
+    let d = w.distance().unwrap();
+    assert!((d - route_length_m(stops.clone())).abs() < 1.0);
+    assert!((d - 2129.0).abs() < 20.0, "{d}");
+    let t = e.track(id);
+    assert_eq!(t.len(), 3);
+    assert_eq!(t[0].t_ms, 1_000);
+    assert_eq!(t[2].t_ms, 3_601_000);
+    // Times go by distance: the first leg is 1112 m of the 2129.
+    assert!((t[1].t_ms - 1_881_000).abs() < 10_000, "{}", t[1].t_ms);
+    // Out of the trends, in the history.
+    assert_eq!(e.history(HistoryFilter::default()).len(), 1);
+
+    // A flight's long leg follows the great circle.
+    let flight = vec![LatLon { lat: 40.64, lon: -73.78 }, LatLon { lat: 51.47, lon: -0.45 }];
+    let id = e.log_route(WorkoutKind::Plane, "".into(), 0, 7.0 * 3600.0, flight, "".into()).unwrap();
+    assert_eq!(e.workout(id.clone()).unwrap().name, "Plane ride");
+    let t = e.track(id);
+    assert!(t.len() > 100);
+    assert!(t.iter().any(|p| p.lat > 51.6));
+}
+
+#[test]
+fn activities_gather_in_groups() {
+    let (_dir, e) = engine();
+    let groups = e.home_groups(ActivitySort::Standard, vec![]);
+    let names: Vec<_> = groups.iter().map(|g| g.group).collect();
+    assert_eq!(
+        names,
+        vec![ActivityGroup::BodyWork, ActivityGroup::OnFoot, ActivityGroup::Biking, ActivityGroup::Mind, ActivityGroup::Vehicles]
+    );
+    assert_eq!(groups[4].kinds, vec![WorkoutKind::Drive, WorkoutKind::Plane, WorkoutKind::Boat]);
+    assert_eq!(groups[0].kinds, vec![WorkoutKind::Lifting, WorkoutKind::NerveGlide]);
+    assert_eq!(groups.iter().map(|g| g.kinds.len()).sum::<usize>(), WorkoutKind::ALL.len());
+    // The most used activity's group comes first, that activity first in it.
+    e.log_manual(WorkoutKind::Boat, "".into(), 1_000, 600.0, None, "".into()).unwrap();
+    let groups = e.home_groups(ActivitySort::MostUsed, vec![]);
+    assert_eq!(groups[0].group, ActivityGroup::Vehicles);
+    assert_eq!(groups[0].kinds[0], WorkoutKind::Boat);
+    assert_eq!(groups[0].label, "Vehicles");
 }

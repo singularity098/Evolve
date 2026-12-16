@@ -32,6 +32,7 @@ fun kindIcon(kind: WorkoutKind): ImageVector = when (kind) {
     WorkoutKind.NERVE_GLIDE -> EvolveIcons.Nerve
     WorkoutKind.BOAT -> EvolveIcons.Boat
     WorkoutKind.DRIVE -> EvolveIcons.Car
+    WorkoutKind.PLANE -> EvolveIcons.Plane
 }
 
 fun intensityColor(i: Intensity): Color = when (i) {

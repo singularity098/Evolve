@@ -16,6 +16,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import io.github.singularity098.evolve.core.LatLon
 import io.github.singularity098.evolve.core.TrackPoint
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.camera.CameraUpdateFactory
@@ -41,6 +42,9 @@ import org.maplibre.geojson.Point
  * [recenter] changes. Without [here] (a saved workout) it fits the trail,
  * and fits it again whenever [recenter] changes.
  * [style] is the map's look (see [rememberMapStyle]); it can change any time.
+ * For drawing a route: [stops] are marked with dots, [onTap] hears taps on
+ * the map, [center] is where to start when there's nothing to show yet,
+ * and with [autoFit] false the trail is fitted only when [recenter] changes.
  */
 @Composable
 fun TrailMap(
@@ -52,6 +56,10 @@ fun TrailMap(
     recenter: Int = 0,
     onUserMoved: () -> Unit = {},
     style: MapStyle = LightMap,
+    stops: List<LatLon> = emptyList(),
+    onTap: ((LatLon) -> Unit)? = null,
+    center: LatLon? = null,
+    autoFit: Boolean = true,
 ) {
     val context = LocalContext.current
     val look = LocalLook.current
@@ -61,8 +69,9 @@ fun TrailMap(
     var loaded by remember { mutableStateOf<Style?>(null) }
     var placed by remember { mutableStateOf(false) }
     // The [recenter] a saved trail was last fitted for.
-    var fitted by remember { mutableStateOf<Int?>(null) }
+    var fitted by remember { mutableStateOf(if (autoFit) null else recenter) }
     val moved by rememberUpdatedState(onUserMoved)
+    val tapped by rememberUpdatedState(onTap)
 
     DisposableEffect(lifecycle) {
         val observer = LifecycleEventObserver { _, e ->
@@ -91,6 +100,10 @@ fun TrailMap(
             m.uiSettings.isRotateGesturesEnabled = false
             m.uiSettings.isTiltGesturesEnabled = false
             if (!interactive) m.uiSettings.setAllGesturesEnabled(false)
+            m.addOnMapClickListener { at ->
+                tapped?.invoke(LatLon(at.latitude, at.longitude))
+                tapped != null
+            }
             m.addOnCameraMoveStartedListener { reason ->
                 if (reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) moved()
             }
@@ -106,6 +119,7 @@ fun TrailMap(
             st.addSource(GeoJsonSource("trail"))
             st.addSource(GeoJsonSource("start"))
             st.addSource(GeoJsonSource("here"))
+            st.addSource(GeoJsonSource("stops"))
             st.addLayer(
                 LineLayer("trail-casing", "trail").withProperties(
                     // Dark map: a dark casing so the lime trail pops off the pale roads.
@@ -124,6 +138,14 @@ fun TrailMap(
                     PropertyFactory.lineWidth(5f),
                     PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
                     PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
+                )
+            )
+            st.addLayer(
+                CircleLayer("stop-dots", "stops").withProperties(
+                    PropertyFactory.circleRadius(6f),
+                    PropertyFactory.circleColor(look.paintA.toArgb()),
+                    PropertyFactory.circleStrokeColor(android.graphics.Color.WHITE),
+                    PropertyFactory.circleStrokeWidth(2f),
                 )
             )
             st.addLayer(
@@ -147,32 +169,50 @@ fun TrailMap(
     }
 
     // The trail, a line per segment (pauses break it).
-    LaunchedEffect(loaded, trail, recenter) {
+    LaunchedEffect(loaded, trail, stops, recenter) {
         val st = loaded ?: return@LaunchedEffect
         val lines = trail.groupBy { it.seg }.values.filter { it.size >= 2 }.map { seg ->
             Feature.fromGeometry(LineString.fromLngLats(seg.map { Point.fromLngLat(it.lon, it.lat) }))
         }
         st.getSourceAs<GeoJsonSource>("trail")?.setGeoJson(FeatureCollection.fromFeatures(lines))
-        trail.firstOrNull()?.let { p ->
-            st.getSourceAs<GeoJsonSource>("start")?.setGeoJson(Point.fromLngLat(p.lon, p.lat))
-        }
+        val start = trail.firstOrNull()?.let { LatLon(it.lat, it.lon) } ?: stops.firstOrNull()
+        st.getSourceAs<GeoJsonSource>("start")?.setGeoJson(
+            start?.let { Feature.fromGeometry(Point.fromLngLat(it.lon, it.lat)) }?.let { FeatureCollection.fromFeature(it) }
+                ?: FeatureCollection.fromFeatures(emptyList())
+        )
         // A saved workout: the whole trail in view (at once the first time, gliding after).
-        if (here == null && trail.isNotEmpty() && fitted != recenter) {
+        val points = trail.map { LatLng(it.lat, it.lon) } + stops.map { LatLng(it.lat, it.lon) }
+        if (here == null && points.isNotEmpty() && fitted != recenter) {
             val first = fitted == null
             fitted = recenter
             placed = true
             val m = map ?: return@LaunchedEffect
-            val update = if (trail.size == 1) {
-                CameraUpdateFactory.newCameraPosition(
-                    CameraPosition.Builder().target(LatLng(trail[0].lat, trail[0].lon)).zoom(15.0).build()
-                )
+            val distinct = points.distinct()
+            val update = if (distinct.size == 1) {
+                CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().target(distinct[0]).zoom(15.0).build())
             } else {
                 val b = LatLngBounds.Builder()
-                trail.forEach { b.include(LatLng(it.lat, it.lon)) }
+                distinct.forEach { b.include(it) }
                 CameraUpdateFactory.newLatLngBounds(b.build(), 80)
             }
             if (first) m.moveCamera(update) else m.animateCamera(update, 500)
         }
+    }
+
+    LaunchedEffect(loaded, stops) {
+        val st = loaded ?: return@LaunchedEffect
+        st.getSourceAs<GeoJsonSource>("stops")?.setGeoJson(
+            FeatureCollection.fromFeatures(stops.map { Feature.fromGeometry(Point.fromLngLat(it.lon, it.lat)) })
+        )
+    }
+
+    // Nothing to show yet: start where asked.
+    LaunchedEffect(map, center) {
+        val m = map ?: return@LaunchedEffect
+        val c = center ?: return@LaunchedEffect
+        if (placed || trail.isNotEmpty() || here != null) return@LaunchedEffect
+        placed = true
+        m.cameraPosition = CameraPosition.Builder().target(LatLng(c.lat, c.lon)).zoom(11.0).build()
     }
 
     LaunchedEffect(loaded, here, follow, recenter) {

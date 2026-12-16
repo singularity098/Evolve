@@ -74,7 +74,7 @@ private val Options = listOf(
     MetricOption("Speed", Metric.SPEED, kinds = listOf(WorkoutKind.BIKE, WorkoutKind.STATIONARY_BIKE)),
     MetricOption("Climb", Metric.ELEVATION_GAIN, kinds = listOf(WorkoutKind.WALK, WorkoutKind.RUN, WorkoutKind.HIKE, WorkoutKind.BIKE)),
     MetricOption("Steps", Metric.STEPS, kinds = listOf(WorkoutKind.WALK, WorkoutKind.RUN, WorkoutKind.HIKE)),
-    // Boat and car rides are trips, not exercise: never in the graphs.
+    // Car, plane and boat rides are trips, not exercise: never in the graphs.
     MetricOption("Duration", Metric.DURATION, kinds = WorkoutKind.entries.filter { kindIsFitness(it) }),
     MetricOption("Longest breath hold", Metric.BREATH_MAX_HOLD),
     MetricOption("Average breath hold", Metric.BREATH_AVERAGE_HOLD),

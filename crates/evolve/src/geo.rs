@@ -21,6 +21,95 @@ pub fn track_length_m(track: &[TrackPoint]) -> f64 {
         .sum()
 }
 
+/// Metres east and north of (lat0, lon0): flat enough over a track's few
+/// kilometres to measure how far a point is off a line.
+fn local_xy(lat0: f64, lon0: f64, lat: f64, lon: f64) -> (f64, f64) {
+    let k = EARTH_RADIUS_M * std::f64::consts::PI / 180.0;
+    ((lon - lon0) * k * lat0.to_radians().cos(), (lat - lat0) * k)
+}
+
+/// How far `p` is from the line from `a` to `b` (from the nearer end if it's
+/// beyond one), in metres.
+fn off_line_m(a: &TrackPoint, b: &TrackPoint, p: &TrackPoint) -> f64 {
+    let (bx, by) = local_xy(a.lat, a.lon, b.lat, b.lon);
+    let (px, py) = local_xy(a.lat, a.lon, p.lat, p.lon);
+    let len2 = bx * bx + by * by;
+    let t = if len2 > 0.0 { ((px * bx + py * by) / len2).clamp(0.0, 1.0) } else { 0.0 };
+    ((px - t * bx).powi(2) + (py - t * by).powi(2)).sqrt()
+}
+
+/// The track with fewer points: those that keep it within `tolerance_m` of
+/// where it went (Douglas–Peucker, a segment at a time, each segment's
+/// first and last point always kept). Straight stretches lose nearly all
+/// their points, bends keep theirs. 0 keeps every point.
+pub fn simplify(track: &[TrackPoint], tolerance_m: f64) -> Vec<TrackPoint> {
+    if tolerance_m <= 0.0 || track.len() < 3 {
+        return track.to_vec();
+    }
+    let mut keep = vec![false; track.len()];
+    let mut start = 0;
+    while start < track.len() {
+        let mut end = start;
+        while end + 1 < track.len() && track[end + 1].seg == track[start].seg {
+            end += 1;
+        }
+        keep[start] = true;
+        keep[end] = true;
+        let mut stack = vec![(start, end)];
+        while let Some((a, b)) = stack.pop() {
+            if b <= a + 1 {
+                continue;
+            }
+            let (mut far, mut far_d) = (a, -1.0);
+            for i in a + 1..b {
+                let d = off_line_m(&track[a], &track[b], &track[i]);
+                if d > far_d {
+                    far = i;
+                    far_d = d;
+                }
+            }
+            if far_d > tolerance_m {
+                keep[far] = true;
+                stack.push((a, far));
+                stack.push((far, b));
+            }
+        }
+        start = end + 1;
+    }
+    track.iter().zip(keep).filter(|(_, k)| *k).map(|(p, _)| p.clone()).collect()
+}
+
+/// The way from one place to another along the Earth (a great circle), a
+/// point every `step_m` or so, both ends included: a flight's line, drawn as
+/// it was flown rather than straight across a flat map.
+pub fn great_circle(lat1: f64, lon1: f64, lat2: f64, lon2: f64, step_m: f64) -> Vec<(f64, f64)> {
+    let d = haversine_m(lat1, lon1, lat2, lon2);
+    let n = (d / step_m.max(1.0)).ceil().max(1.0) as usize;
+    if n <= 1 {
+        return vec![(lat1, lon1), (lat2, lon2)];
+    }
+    let (p1, l1, p2, l2) = (lat1.to_radians(), lon1.to_radians(), lat2.to_radians(), lon2.to_radians());
+    let delta = d / EARTH_RADIUS_M;
+    let sin_delta = delta.sin();
+    (0..=n)
+        .map(|i| {
+            if i == 0 {
+                return (lat1, lon1);
+            }
+            if i == n {
+                return (lat2, lon2);
+            }
+            let f = i as f64 / n as f64;
+            let a = ((1.0 - f) * delta).sin() / sin_delta;
+            let b = (f * delta).sin() / sin_delta;
+            let x = a * p1.cos() * l1.cos() + b * p2.cos() * l2.cos();
+            let y = a * p1.cos() * l1.sin() + b * p2.cos() * l2.sin();
+            let z = a * p1.sin() + b * p2.sin();
+            (z.atan2((x * x + y * y).sqrt()).to_degrees(), y.atan2(x).to_degrees())
+        })
+        .collect()
+}
+
 fn escape(s: &str) -> String {
     s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
 }
@@ -83,6 +172,35 @@ mod tests {
     fn one_degree_of_latitude() {
         let d = haversine_m(0.0, 0.0, 1.0, 0.0);
         assert!((d - 111_195.0).abs() < 10.0, "{d}");
+    }
+
+    fn pt(lat: f64, lon: f64, seg: u32) -> TrackPoint {
+        TrackPoint { lat, lon, alt: None, t_ms: 0, accuracy: 5.0, seg }
+    }
+
+    #[test]
+    fn simplifying_keeps_bends_and_segment_ends() {
+        // A straight line east (about 11 m a step), then a bend north.
+        let mut t: Vec<TrackPoint> = (0..100).map(|i| pt(0.0, i as f64 * 0.0001, 0)).collect();
+        t.extend((1..50).map(|i| pt(i as f64 * 0.0001, 0.0099, 0)));
+        t.extend((0..10).map(|i| pt(1.0, 1.0 + i as f64 * 0.0001, 1)));
+        let s = simplify(&t, 5.0);
+        assert_eq!(s.len(), 5, "{s:?}"); // start, the corner, the end; the second segment's ends
+        assert_eq!((s[1].lat, s[1].lon), (0.0, 0.0099));
+        assert_eq!(simplify(&t, 0.0).len(), t.len());
+        // The length hardly changes.
+        assert!((track_length_m(&s) - track_length_m(&t)).abs() < 1.0);
+    }
+
+    #[test]
+    fn great_circles_bend_towards_the_pole() {
+        // New York to London: the middle of the way is well north of both.
+        let line = great_circle(40.64, -73.78, 51.47, -0.45, 100_000.0);
+        assert!(line.len() > 50);
+        let mid = line[line.len() / 2];
+        assert!(mid.0 > 52.0, "{mid:?}");
+        assert_eq!(line[0], (40.64, -73.78));
+        assert_eq!(*line.last().unwrap(), (51.47, -0.45));
     }
 
     #[test]

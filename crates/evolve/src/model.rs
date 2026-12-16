@@ -22,6 +22,39 @@ pub enum WorkoutKind {
     Boat,
     /// Not fitness: a drive, the same.
     Drive,
+    /// Not fitness: a flight, the same.
+    Plane,
+}
+
+/// The groups the activities are gathered in on Home, each folding away.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, uniffi::Enum)]
+#[serde(rename_all = "snake_case")]
+pub enum ActivityGroup {
+    /// Weights and nerve gliding.
+    BodyWork,
+    /// Walks, runs and hikes.
+    OnFoot,
+    /// Bike rides and the stationary bike.
+    Biking,
+    /// Meditation and breathing.
+    Mind,
+    /// Car, plane and boat rides.
+    Vehicles,
+}
+
+impl ActivityGroup {
+    pub fn label(self) -> &'static str {
+        match self {
+            ActivityGroup::BodyWork => "Body work",
+            ActivityGroup::OnFoot => "On foot",
+            ActivityGroup::Biking => "Biking",
+            ActivityGroup::Mind => "Mind",
+            ActivityGroup::Vehicles => "Vehicles",
+        }
+    }
+
+    pub const ALL: [ActivityGroup; 5] =
+        [ActivityGroup::BodyWork, ActivityGroup::OnFoot, ActivityGroup::Biking, ActivityGroup::Mind, ActivityGroup::Vehicles];
 }
 
 impl WorkoutKind {
@@ -38,21 +71,35 @@ impl WorkoutKind {
             WorkoutKind::NerveGlide => "Nerve gliding",
             WorkoutKind::Boat => "Boat ride",
             WorkoutKind::Drive => "Car ride",
+            WorkoutKind::Plane => "Plane ride",
         }
     }
 
-    /// Walks, runs, hikes, rides, boat and car rides follow the GPS.
+    /// The group it's in on Home.
+    pub fn group(self) -> ActivityGroup {
+        match self {
+            WorkoutKind::Lifting | WorkoutKind::NerveGlide => ActivityGroup::BodyWork,
+            WorkoutKind::Walk | WorkoutKind::Run | WorkoutKind::Hike => ActivityGroup::OnFoot,
+            WorkoutKind::Bike | WorkoutKind::StationaryBike => ActivityGroup::Biking,
+            WorkoutKind::Meditation | WorkoutKind::Breathing => ActivityGroup::Mind,
+            WorkoutKind::Drive | WorkoutKind::Plane | WorkoutKind::Boat => ActivityGroup::Vehicles,
+        }
+    }
+
+    /// A trip in a vehicle (car, plane, boat): fast, long, and not exercise.
+    pub fn is_vehicle(self) -> bool {
+        self.group() == ActivityGroup::Vehicles
+    }
+
+    /// Walks, runs, hikes, rides, and car, plane and boat rides follow the GPS.
     pub fn uses_gps(self) -> bool {
-        matches!(
-            self,
-            WorkoutKind::Walk | WorkoutKind::Run | WorkoutKind::Hike | WorkoutKind::Bike | WorkoutKind::Boat | WorkoutKind::Drive
-        )
+        matches!(self, WorkoutKind::Walk | WorkoutKind::Run | WorkoutKind::Hike | WorkoutKind::Bike) || self.is_vehicle()
     }
 
     /// Counts towards the trends (the week's count, the streak, the graphs).
-    /// Boat and car rides are kept apart: they're trips, not exercise.
+    /// Car, plane and boat rides are kept apart: they're trips, not exercise.
     pub fn is_fitness(self) -> bool {
-        !matches!(self, WorkoutKind::Boat | WorkoutKind::Drive)
+        !self.is_vehicle()
     }
 
     /// Steps are counted (the phone's pedometer) on foot.
@@ -62,10 +109,10 @@ impl WorkoutKind {
 
     /// Shown as a speed (mph) rather than a pace (min/mi).
     pub fn uses_speed(self) -> bool {
-        matches!(self, WorkoutKind::Bike | WorkoutKind::StationaryBike | WorkoutKind::Boat | WorkoutKind::Drive)
+        matches!(self, WorkoutKind::Bike | WorkoutKind::StationaryBike) || self.is_vehicle()
     }
 
-    pub const ALL: [WorkoutKind; 11] = [
+    pub const ALL: [WorkoutKind; 12] = [
         WorkoutKind::Lifting,
         WorkoutKind::Walk,
         WorkoutKind::Run,
@@ -75,8 +122,9 @@ impl WorkoutKind {
         WorkoutKind::Meditation,
         WorkoutKind::Breathing,
         WorkoutKind::NerveGlide,
-        WorkoutKind::Boat,
         WorkoutKind::Drive,
+        WorkoutKind::Plane,
+        WorkoutKind::Boat,
     ];
 }
 
@@ -170,6 +218,8 @@ pub struct Settings {
     pub glide_reps: u32,
     /// The glides a nerve gliding activity includes (ids from `glides::catalogue`).
     pub glides: Vec<String>,
+    /// The groups of activities folded away on Home.
+    pub collapsed_groups: Vec<ActivityGroup>,
 }
 
 /// How the activities to start are ordered on Home.
@@ -246,6 +296,7 @@ impl Default for Settings {
             glide_sets: crate::glides::DEFAULT_SETS,
             glide_reps: crate::glides::DEFAULT_REPS,
             glides: crate::glides::catalogue().into_iter().map(|g| g.id).collect(),
+            collapsed_groups: vec![],
         }
     }
 }
