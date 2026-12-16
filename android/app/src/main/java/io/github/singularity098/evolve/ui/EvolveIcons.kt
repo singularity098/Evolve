@@ -222,8 +222,12 @@ object EvolveIcons {
             solid = "M 15.2 3.6 A 1.9 1.9 0 1 1 15.19 3.6 Z",
         )
     }
-    val Mountain: ImageVector by lazy {
-        icon("Mountain", line = "M 2.5 19.5 L 9 8 L 13 14.5 L 15.5 11 L 21.5 19.5 Z M 7 11.5 L 9 13 L 11 11.2")
+    val Hike: ImageVector by lazy {
+        icon(
+            "Hike",
+            line = "M 11.5 7.5 L 10 13 L 12.5 15.5 L 13.5 21 M 10 13 L 8 21 M 11.6 8.5 L 14 11.5 L 16.3 10.5 M 16.6 7.5 L 18 21",
+            solid = "M 13 3.6 A 1.8 1.8 0 1 1 12.99 3.6 Z M 7.4 7.6 L 10.2 8.2 L 9.4 12.6 L 6.6 12 Z",
+        )
     }
     val Bike: ImageVector by lazy {
         icon(
