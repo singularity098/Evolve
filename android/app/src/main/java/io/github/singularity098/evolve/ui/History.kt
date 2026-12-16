@@ -239,7 +239,12 @@ private fun WorkoutDetail(
                             if (kindUsesSpeed(w.kind)) Stat(formatSpeed(g.distanceM, g.movingSecs, s.distanceUnit), "avg speed", Modifier.weight(1f))
                             else Stat(formatPace(g.distanceM, g.movingSecs, s.distanceUnit), "pace", Modifier.weight(1f))
                             Stat(formatDuration(g.movingSecs), "moving", Modifier.weight(1f))
-                            if (w.kind != WorkoutKind.BOAT && w.kind != WorkoutKind.PLANE) Stat(formatElevation(g.elevationGainM, s.distanceUnit), "climb", Modifier.weight(1f))
+                            if (w.kind == WorkoutKind.PLANE) {
+                                // How high a recorded flight went (a drawn one has no altitudes).
+                                track.mapNotNull { it.alt }.maxOrNull()?.let { Stat(formatElevation(it, s.distanceUnit), "highest", Modifier.weight(1f)) }
+                            } else if (w.kind != WorkoutKind.BOAT) {
+                                Stat(formatElevation(g.elevationGainM, s.distanceUnit), "climb", Modifier.weight(1f))
+                            }
                         }
                         g.steps?.takeIf { it > 0u }?.let { n ->
                             Row {

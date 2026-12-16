@@ -596,5 +596,5 @@ fn activities_gather_in_groups() {
     let groups = e.home_groups(ActivitySort::MostUsed, vec![]);
     assert_eq!(groups[0].group, ActivityGroup::Vehicles);
     assert_eq!(groups[0].kinds[0], WorkoutKind::Boat);
-    assert_eq!(groups[0].label, "Vehicles");
+    assert_eq!(groups[0].label, "Vehicle");
 }

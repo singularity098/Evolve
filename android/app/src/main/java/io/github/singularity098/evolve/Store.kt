@@ -16,6 +16,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.flow.MutableSharedFlow
+import io.github.singularity098.evolve.core.ActivityGroup
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -57,6 +58,13 @@ class Store(private val context: Context) {
 
     /** Home shows the map to draw a past trip on (it takes sideways drags for itself). */
     val drawingRoute = MutableStateFlow(false)
+
+    /**
+     * The groups opened on Home. Kept for as long as the app runs, so each
+     * start begins with every group folded away (the stored
+     * `collapsed_groups` setting is no longer read).
+     */
+    val openGroups = MutableStateFlow<Set<ActivityGroup>>(emptySet())
 
     /** Short messages for the snackbar. */
     val messages = MutableSharedFlow<String>(extraBufferCapacity = 16)

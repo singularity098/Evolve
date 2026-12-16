@@ -45,11 +45,11 @@ pub enum ActivityGroup {
 impl ActivityGroup {
     pub fn label(self) -> &'static str {
         match self {
-            ActivityGroup::BodyWork => "Body work",
+            ActivityGroup::BodyWork => "Body",
             ActivityGroup::OnFoot => "On foot",
-            ActivityGroup::Biking => "Biking",
+            ActivityGroup::Biking => "Bike",
             ActivityGroup::Mind => "Mind",
-            ActivityGroup::Vehicles => "Vehicles",
+            ActivityGroup::Vehicles => "Vehicle",
         }
     }
 
@@ -218,7 +218,8 @@ pub struct Settings {
     pub glide_reps: u32,
     /// The glides a nerve gliding activity includes (ids from `glides::catalogue`).
     pub glides: Vec<String>,
-    /// The groups of activities folded away on Home.
+    /// The groups of activities folded away on Home. No longer read: Home
+    /// starts with every group folded away. Kept for old exports.
     pub collapsed_groups: Vec<ActivityGroup>,
 }
 

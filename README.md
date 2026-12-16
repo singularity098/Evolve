@@ -19,15 +19,16 @@ on a GPS activity's map, which takes the drag for itself):
 
 * **Home**: a greeting and the date, then this week's count, your streak
   (days in a row with an activity) and your latest body weight. Choose
-  today's activity, gathered in groups that fold away with a tap on their
-  heading: *Body work* (weights, nerve gliding), *On foot* (walk, run,
-  hike), *Biking* (bike ride, stationary bike), *Mind* (meditation,
-  breathing) and *Vehicles* (car, plane and boat rides). The order button
+  today's activity, gathered in groups that open with a tap on their
+  heading (all folded away when the app starts): *Body* (weights, nerve
+  gliding), *On foot* (walk, run, hike), *Bike* (bike ride, stationary
+  bike), *Mind* (meditation, breathing) and *Vehicle* (car, plane and boat
+  rides). The order button
   beside the heading sorts them: the standard order, most used, most
   recent, A to Z, or arranged by hand (the groups, and the activities in
   each); a group comes where its first activity would. Log your body weight
-  (any day, active or not), enter a past activity by hand, or draw a past
-  trip on a map. Today's activities are listed at the bottom.
+  (any day, active or not), or enter a past activity (*Past activity*:
+  by hand, or drawn on a map). Today's activities are listed at the bottom.
 * **In progress**: the activity under way (greyed out when there isn't one).
 * **History**: every activity, newest first, filtered by kind or searched by
   name and notes. Tap one for everything about it: the map of a hike (pan
@@ -97,14 +98,15 @@ on a GPS activity's map, which takes the drag for itself):
   coming back to the start and standing still does), but they're trips, not
   exercise: they stay out of the week's count, the streak and the graphs.
   They're in the history and the calendar. A plane's fixes are kept up to
-  the speed of sound (GPS works in flight mode, with a window seat). Their
+  the speed of sound (GPS works in flight mode, with a window seat), and a
+  plane ride shows its altitude as it flies and the highest it went after. Their
   tracks are thinned as they're saved, to within 5 m of the way they went:
   a long drive or a flight is mostly straight lines, so that keeps a small
   part of the points, and the map looks the same. Car and plane rides
   don't download the offline map as they go (a fresh 20-mile square every
   few minutes, or seconds in the air, would be hundreds of megabytes over a
   long trip); the map still loads what you look at.
-* **A past trip, drawn on a map** (Home → *Past trip on a map*): a drive,
+* **A past trip, drawn on a map** (Home → *Past activity* → *Draw a trip on a map*): a drive,
   safari, flight or walk that wasn't recorded. Tap the map, or find an
   address or a place by name, for each place it went through, in order.
   With *Follow the roads* on (car, bike, on foot) the way between them

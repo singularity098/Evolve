@@ -95,6 +95,7 @@ fun HomeScreen(store: Store, host: Host) {
     var manual by remember { mutableStateOf<WorkoutKind?>(null) }
     var sortMenu by remember { mutableStateOf(false) }
     var arranging by remember { mutableStateOf(false) }
+    var pastMenu by remember { mutableStateOf(false) }
 
     val today = LocalDate.now()
     val everything = remember(version) { store.engine.history(HistoryFilter(emptyList(), "")) }
@@ -102,6 +103,7 @@ fun HomeScreen(store: Store, host: Host) {
     val history = remember(everything) { everything.filter { kindIsFitness(it.kind) } }
     val groups = remember(version, s.activitySort, s.activityOrder) { store.engine.homeGroups(s.activitySort, s.activityOrder) }
     val drawing by store.drawingRoute.collectAsStateWithLifecycle()
+    val openGroups by store.openGroups.collectAsStateWithLifecycle()
     val weights = remember(version) { store.engine.bodyWeights() }
     val weekStart = today.with(TemporalAdjusters.previousOrSame(WeekStart))
     val thisWeek = history.count { !localDate(it.startedAtMs).isBefore(weekStart) }
@@ -217,12 +219,10 @@ fun HomeScreen(store: Store, host: Host) {
             }
         }
         groups.forEach { g ->
-            val open = g.group !in s.collapsedGroups
+            val open = g.group in openGroups
             item(key = "group:${g.group.name}", span = { GridItemSpan(2) }) {
                 GroupHeader(g, open) {
-                    store.updateSettings {
-                        it.copy(collapsedGroups = if (open) it.collapsedGroups + g.group else it.collapsedGroups - g.group)
-                    }
+                    store.openGroups.value = if (open) openGroups - g.group else openGroups + g.group
                 }
             }
             if (open) {
@@ -261,28 +261,28 @@ fun HomeScreen(store: Store, host: Host) {
             }
         }
         item {
-            Panel(Modifier.fillMaxWidth(), onClick = { manual = WorkoutKind.MEDITATION }) {
-                Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                    PaintedIcon(EvolveIcons.Edit, Modifier.size(26.dp))
-                    Column(Modifier.padding(start = 10.dp)) {
-                        Text("Past activity", style = MaterialTheme.typography.titleSmall)
-                        Text("Enter it by hand", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            // By hand or drawn on a map: the tap asks which.
+            Box {
+                Panel(Modifier.fillMaxWidth(), onClick = { pastMenu = true }) {
+                    Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                        PaintedIcon(EvolveIcons.Edit, Modifier.size(26.dp))
+                        Column(Modifier.padding(start = 10.dp)) {
+                            Text("Past activity", style = MaterialTheme.typography.titleSmall)
+                            Text("By hand or on a map", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                     }
                 }
-            }
-        }
-        item(span = { GridItemSpan(2) }) {
-            Panel(Modifier.fillMaxWidth(), onClick = { store.drawingRoute.value = true }) {
-                Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                    PaintedIcon(EvolveIcons.Route, Modifier.size(26.dp))
-                    Column(Modifier.padding(start = 10.dp)) {
-                        Text("Past trip on a map", style = MaterialTheme.typography.titleSmall)
-                        Text(
-                            "A drive, flight or walk you didn't record: draw it by places or addresses",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
+                DropdownMenu(expanded = pastMenu, onDismissRequest = { pastMenu = false }) {
+                    DropdownMenuItem(
+                        text = { Text("Enter it by hand") },
+                        leadingIcon = { Icon(EvolveIcons.Edit, null) },
+                        onClick = { pastMenu = false; manual = WorkoutKind.MEDITATION },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Draw a trip on a map") },
+                        leadingIcon = { Icon(EvolveIcons.Route, null) },
+                        onClick = { pastMenu = false; store.drawingRoute.value = true },
+                    )
                 }
             }
         }

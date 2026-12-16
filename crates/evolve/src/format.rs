@@ -102,8 +102,8 @@ pub fn speed(m: f64, secs: f64, unit: DistanceUnit) -> String {
 
 pub fn elevation(m: f64, unit: DistanceUnit) -> String {
     match unit {
-        DistanceUnit::Km => format!("{} m", m.round()),
-        DistanceUnit::Mi => format!("{} ft", (m * 3.28084).round()),
+        DistanceUnit::Km => format!("{} m", grouped(m.round())),
+        DistanceUnit::Mi => format!("{} ft", grouped((m * 3.28084).round())),
     }
 }
 
@@ -169,6 +169,8 @@ mod tests {
         assert_eq!(duration(59.6), "1:00");
         assert_eq!(grouped(12450.0), "12,450");
         assert_eq!(grouped(999.0), "999");
+        assert_eq!(elevation(10_668.0, DistanceUnit::Mi), "35,000 ft");
+        assert_eq!(elevation(10_668.0, DistanceUnit::Km), "10,668 m");
         assert_eq!(weight(weight_from(135.0, WeightUnit::Lb), WeightUnit::Lb), "135 lb");
         assert_eq!(weight(62.5, WeightUnit::Kg), "62.5 kg");
         assert_eq!(pace(1609.344, 525.0, DistanceUnit::Mi), "8:45 /mi");

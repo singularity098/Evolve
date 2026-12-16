@@ -617,7 +617,13 @@ private fun GpsScreen(store: Store, session: Session, onFinish: () -> Unit) {
                 Stat(formatDistance(d, s.distanceUnit), "distance", Modifier.weight(1f))
                 if (kindUsesSpeed(session.kind)) Stat(formatSpeed(d, moving, s.distanceUnit), "speed", Modifier.weight(1f))
                 else Stat(formatPace(d, moving, s.distanceUnit), "pace", Modifier.weight(1f))
-                if (session.kind != WorkoutKind.BOAT && session.kind != WorkoutKind.PLANE) Stat(formatElevation(g?.elevationGainM ?: 0.0, s.distanceUnit), "climb", Modifier.weight(1f))
+                // A plane's height above sea level, as the GPS has it last (it works in flight mode).
+                if (session.kind == WorkoutKind.PLANE) {
+                    val alt = here?.takeIf { it.hasAltitude() }?.altitude ?: trail.lastOrNull { it.alt != null }?.alt
+                    Stat(alt?.let { formatElevation(it, s.distanceUnit) } ?: "–", "altitude", Modifier.weight(1f))
+                } else if (session.kind != WorkoutKind.BOAT) {
+                    Stat(formatElevation(g?.elevationGainM ?: 0.0, s.distanceUnit), "climb", Modifier.weight(1f))
+                }
                 // The pedometer's count, on foot (once it has counted something).
                 if (kindCountsSteps(session.kind) && (g?.steps ?: 0u) > 0u) {
                     Stat(formatNumber(g!!.steps.toDouble(), 0u), "steps", Modifier.weight(1f))
