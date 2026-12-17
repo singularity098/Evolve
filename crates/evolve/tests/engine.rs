@@ -617,18 +617,21 @@ fn a_late_start_is_filled_in_and_stops_are_marked() {
         seg: 0,
     };
     let mut t = t0;
+    let mut fed = vec![];
     for s in 0..=200 {
         t = t0 + s * 1000;
-        e.add_point(p(2000.0 + 5.0 * s as f64, t)).unwrap();
+        fed.push(p(2000.0 + 5.0 * s as f64, t));
     }
     for k in 1..=24 {
         t += 50_000;
-        e.add_point(p(3000.0 + if k % 2 == 0 { 12.0 } else { -12.0 }, t))
-            .unwrap();
+        fed.push(p(3000.0 + if k % 2 == 0 { 12.0 } else { -12.0 }, t));
     }
     for s in 1..=600 {
         t += 1000;
-        e.add_point(p(3000.0 - 5.0 * s as f64, t)).unwrap();
+        fed.push(p(3000.0 - 5.0 * s as f64, t));
+    }
+    for q in &fed {
+        e.add_point(q.clone()).unwrap();
     }
     let id = e
         .finish_session(t + 1000, "Harbour".into(), "".into(), None, false)
@@ -663,6 +666,14 @@ fn a_late_start_is_filled_in_and_stops_are_marked() {
     assert_eq!(stops.len(), 1, "{stops:?}");
     assert!(stops[0].to_ms - stops[0].from_ms >= 19 * 60_000);
     assert!(((stops[0].lat - 40.0) / deg_per_m - 3000.0).abs() < 20.0);
+
+    // While it was under way, the swim showed as soon as it was 10 minutes
+    // long, still going on.
+    let cut = fed.iter().position(|q| q.t_ms > stops[0].from_ms + 11 * 60_000).unwrap();
+    assert!(find_stops(fed[..cut].to_vec()).is_empty());
+    let live = find_stops_so_far(fed[..cut].to_vec());
+    assert_eq!(live.len(), 1, "{live:?}");
+    assert_eq!(live[0].from_ms, stops[0].from_ms);
 
     // A preview changes nothing.
     let preview = e.late_start_preview(id.clone(), 420.0);

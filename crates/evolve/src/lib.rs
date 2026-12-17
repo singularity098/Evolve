@@ -174,6 +174,16 @@ pub struct TrackStop {
 /// to set off, or the recording left on after arriving, isn't a stop on the
 /// way), and a filled-in start too.
 pub fn track_stops(track: &[TrackPoint]) -> Vec<TrackStop> {
+    stops_in(track, false)
+}
+
+/// The stops of an activity under way: as [track_stops], and a stop still
+/// going on at the end too (stopped there now).
+pub fn track_stops_so_far(track: &[TrackPoint]) -> Vec<TrackStop> {
+    stops_in(track, true)
+}
+
+fn stops_in(track: &[TrackPoint], to_the_end: bool) -> Vec<TrackStop> {
     let real: Vec<TrackPoint> = track
         .iter()
         .filter(|p| p.seg != FILLED_SEG)
@@ -181,7 +191,7 @@ pub fn track_stops(track: &[TrackPoint]) -> Vec<TrackStop> {
         .collect();
     geo::stops(&real, geo::STOP_RADIUS_M, geo::STOP_MIN_MS)
         .into_iter()
-        .filter(|&(a, b)| a > 0 && b + 1 < real.len())
+        .filter(|&(a, b)| a > 0 && (to_the_end || b + 1 < real.len()))
         .map(|(a, b)| {
             // Each fix weighs as long as it lasted: the fixes arriving and
             // leaving pass quickly, the ones while stopped don't.
@@ -1425,6 +1435,12 @@ pub fn program_total_secs(program: TimerProgram) -> u64 {
 #[uniffi::export]
 pub fn find_stops(track: Vec<TrackPoint>) -> Vec<TrackStop> {
     track_stops(&track)
+}
+
+/// The stops of an activity under way (see [track_stops_so_far]).
+#[uniffi::export]
+pub fn find_stops_so_far(track: Vec<TrackPoint>) -> Vec<TrackStop> {
+    track_stops_so_far(&track)
 }
 
 /// The segment a filled-in start's points have ([FILLED_SEG]).

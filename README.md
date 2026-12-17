@@ -41,7 +41,9 @@ on a GPS activity's map, which takes the drag for itself):
   (within ~50 m: out of the car for a walk, off the boat for a snorkel)
   the map marks it with an amber pause sign, and the stops are listed with
   their times and how long each was (waiting to set off, or the recording
-  left running after arriving, doesn't count). **Late start…** is offered
+  left running after arriving, doesn't count). The map of an activity
+  under way marks them too, as soon as one has lasted 10 minutes, while
+  you're still there. **Late start…** is offered
   when a recorded GPS activity ended more than 100 m from where its
   recording began: the recording probably started late. The missed start
   is filled in from where it ended (taken as where it began) straight to

@@ -51,6 +51,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import io.github.singularity098.evolve.core.TrackPoint
+import io.github.singularity098.evolve.core.TrackStop
+import io.github.singularity098.evolve.core.findStopsSoFar
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -591,6 +596,19 @@ private fun GpsScreen(store: Store, session: Session, onFinish: () -> Unit) {
     val mapStyle = rememberMapStyle(s, pinned)
     val g = gps ?: session.gps
     val paused = session.pausedAtMs != null
+    // Where it has stood still for 10 minutes or more, a stop still going on
+    // included. Standing still adds no fixes to the trail, so where it is now
+    // goes on the end; found again with each fix kept, and every half minute.
+    var stopped by remember { mutableStateOf(emptyList<TrackStop>()) }
+    val tick = now / 30_000
+    LaunchedEffect(trail.size, tick) {
+        val pts = trail
+        val h = here
+        val upToNow = if (h != null && pts.isNotEmpty()) {
+            pts + TrackPoint(h.latitude, h.longitude, null, maxOf(System.currentTimeMillis(), pts.last().tMs), h.accuracy.toDouble(), pts.last().seg)
+        } else pts
+        stopped = if (upToNow.size > 2) withContext(Dispatchers.Default) { findStopsSoFar(upToNow) } else emptyList()
+    }
 
     Box(Modifier.fillMaxSize()) {
         TrailMap(
@@ -601,6 +619,7 @@ private fun GpsScreen(store: Store, session: Session, onFinish: () -> Unit) {
             recenter = recenter,
             onUserMoved = { follow = false },
             style = mapStyle,
+            stopped = stopped,
         )
         Column(
             Modifier
