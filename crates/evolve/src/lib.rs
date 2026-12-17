@@ -159,6 +159,103 @@ pub fn route_track(points: &[LatLon], started_at_ms: i64, duration_secs: f64) ->
         .collect()
 }
 
+/// A place a trip stood still for a while (see [geo::stops]): out of the
+/// car for a walk, off the boat for a swim.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct TrackStop {
+    /// The middle of where it stood.
+    pub lat: f64,
+    pub lon: f64,
+    pub from_ms: i64,
+    pub to_ms: i64,
+}
+
+/// The stops along a track, the first and the last place left out (waiting
+/// to set off, or the recording left on after arriving, isn't a stop on the
+/// way), and a filled-in start too.
+pub fn track_stops(track: &[TrackPoint]) -> Vec<TrackStop> {
+    let real: Vec<TrackPoint> = track
+        .iter()
+        .filter(|p| p.seg != FILLED_SEG)
+        .cloned()
+        .collect();
+    geo::stops(&real, geo::STOP_RADIUS_M, geo::STOP_MIN_MS)
+        .into_iter()
+        .filter(|&(a, b)| a > 0 && b + 1 < real.len())
+        .map(|(a, b)| {
+            // Each fix weighs as long as it lasted: the fixes arriving and
+            // leaving pass quickly, the ones while stopped don't.
+            let (mut lat, mut lon, mut sum) = (0.0, 0.0, 0.0);
+            for k in a..=b {
+                let w = if k < b {
+                    (real[k + 1].t_ms - real[k].t_ms).max(1) as f64
+                } else {
+                    1.0
+                };
+                lat += real[k].lat * w;
+                lon += real[k].lon * w;
+                sum += w;
+            }
+            TrackStop {
+                lat: lat / sum,
+                lon: lon / sum,
+                from_ms: real[a].t_ms,
+                to_ms: real[b].t_ms,
+            }
+        })
+        .collect()
+}
+
+/// A recorded trip whose end isn't where the recording began: the start
+/// was probably missed (see [Engine::late_start]).
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct LateStart {
+    /// From where it ended to where the recording began.
+    pub gap_m: f64,
+    /// How long that would have taken at the trip's average speed (whole minutes).
+    pub suggested_secs: f64,
+    /// Already filled in: what was added.
+    pub filled: Option<FilledStart>,
+}
+
+/// An end this far from where the recording began suggests a late start.
+const LATE_START_FROM_M: f64 = 100.0;
+
+/// The track with its start filled in: a way from the end to where the
+/// recording began (along the great circle if long), taking `secs` and
+/// arriving as the recording began, put before it as the [FILLED_SEG]
+/// segment. A start filled in before is replaced.
+pub fn fill_start(track: &[TrackPoint], secs: f64) -> Vec<TrackPoint> {
+    let real: Vec<TrackPoint> = track
+        .iter()
+        .filter(|p| p.seg != FILLED_SEG)
+        .cloned()
+        .collect();
+    let (Some(first), Some(last)) = (real.first(), real.last()) else {
+        return real;
+    };
+    let secs = secs.max(0.0);
+    let ends = [
+        LatLon {
+            lat: last.lat,
+            lon: last.lon,
+        },
+        LatLon {
+            lat: first.lat,
+            lon: first.lon,
+        },
+    ];
+    let mut out: Vec<TrackPoint> = route_track(&ends, first.t_ms - (secs * 1000.0) as i64, secs)
+        .into_iter()
+        .map(|p| TrackPoint {
+            seg: FILLED_SEG,
+            ..p
+        })
+        .collect();
+    out.extend(real);
+    out
+}
+
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct ImportResult {
     pub workouts: u32,
@@ -296,6 +393,14 @@ impl Inner {
     fn insert_workout(&mut self, w: Workout) {
         let at = self.db.workouts.partition_point(|x| x.started_at_ms > w.started_at_ms);
         self.db.workouts.insert(at, w);
+    }
+
+    /// Puts a workout whose start changed back in its place (newest first).
+    fn resort(&mut self, id: &str) {
+        if let Some(i) = self.db.workouts.iter().position(|w| w.id == id) {
+            let w = self.db.workouts.remove(i);
+            self.insert_workout(w);
+        }
     }
 }
 
@@ -519,6 +624,131 @@ impl Engine {
         Ok(thin.len() as u32)
     }
 
+    /// Whether a recorded GPS activity looks like it started late (it ended
+    /// some way from where the recording began), or had its start filled
+    /// in: None for anything else.
+    pub fn late_start(&self, id: String) -> Option<LateStart> {
+        let g = self.lock();
+        let w = g.db.workouts.iter().find(|w| w.id == id)?;
+        let gps = w.gps.as_ref()?;
+        if w.manual {
+            return None;
+        }
+        let track = g.load_track(&id);
+        let real: Vec<&TrackPoint> = track.iter().filter(|p| p.seg != FILLED_SEG).collect();
+        if real.len() < 2 {
+            return None;
+        }
+        let (first, last) = (real[0], real[real.len() - 1]);
+        let gap_m = geo::haversine_m(last.lat, last.lon, first.lat, first.lon);
+        if gps.filled_start.is_none() && gap_m < LATE_START_FROM_M {
+            return None;
+        }
+        let (moved, secs) = match &gps.filled_start {
+            Some(f) => (gps.distance_m - f.distance_m, gps.moving_secs - f.secs),
+            None => (gps.distance_m, gps.moving_secs),
+        };
+        let speed = if moved > 0.0 && secs > 0.0 {
+            moved / secs
+        } else {
+            0.0
+        };
+        let suggested_secs = if speed > 0.0 {
+            ((gap_m / speed) / 60.0).round().max(1.0) * 60.0
+        } else {
+            600.0
+        };
+        Some(LateStart {
+            gap_m,
+            suggested_secs,
+            filled: gps.filled_start.clone(),
+        })
+    }
+
+    /// A saved track as it would be with its start filled in, taking `secs`
+    /// (see [fill_start]). Nothing is changed; see [Engine::fill_late_start].
+    pub fn late_start_preview(&self, id: String, secs: f64) -> Vec<TrackPoint> {
+        fill_start(&self.lock().load_track(&id), secs)
+    }
+
+    /// Recording began late: the missed start is filled in, from where the
+    /// trip ended to where the recording began, taking `secs`. The
+    /// distance, moving time and time grow by it, and the activity starts
+    /// that much earlier. A start filled in before is replaced.
+    pub fn fill_late_start(&self, id: String, secs: f64) -> Result<()> {
+        self.unfill_late_start(id.clone())?;
+        let mut g = self.lock();
+        let track = g.load_track(&id);
+        let Some(first_ms) = track.first().map(|p| p.t_ms) else {
+            return Ok(());
+        };
+        let filled = fill_start(&track, secs);
+        let added: Vec<TrackPoint> = filled
+            .iter()
+            .filter(|p| p.seg == FILLED_SEG)
+            .cloned()
+            .collect();
+        let distance_m = geo::track_length_m(&added);
+        write_atomic(&g.track_path(&id), &serde_json::to_vec(&filled)?)?;
+        if let Some(w) = g.db.workouts.iter_mut().find(|w| w.id == id) {
+            let begins = first_ms - (secs.max(0.0) * 1000.0) as i64;
+            let shift_ms = (w.started_at_ms - begins).max(0);
+            w.started_at_ms -= shift_ms;
+            w.duration_secs += shift_ms as f64 / 1000.0;
+            if let Some(gps) = w.gps.as_mut() {
+                gps.distance_m += distance_m;
+                gps.moving_secs += secs.max(0.0);
+                gps.point_count = filled.len() as u32;
+                if let Some(p) = filled.first() {
+                    gps.start_lat = p.lat;
+                    gps.start_lon = p.lon;
+                }
+                gps.filled_start = Some(FilledStart {
+                    distance_m,
+                    secs: secs.max(0.0),
+                    shift_secs: shift_ms as f64 / 1000.0,
+                });
+            }
+        }
+        g.resort(&id);
+        g.save()
+    }
+
+    /// Takes a filled-in start off again: the activity is as it was recorded.
+    pub fn unfill_late_start(&self, id: String) -> Result<()> {
+        let mut g = self.lock();
+        let Some(f) =
+            g.db.workouts
+                .iter()
+                .find(|w| w.id == id)
+                .and_then(|w| w.gps.as_ref()?.filled_start.clone())
+        else {
+            return Ok(());
+        };
+        let real: Vec<TrackPoint> = g
+            .load_track(&id)
+            .into_iter()
+            .filter(|p| p.seg != FILLED_SEG)
+            .collect();
+        write_atomic(&g.track_path(&id), &serde_json::to_vec(&real)?)?;
+        if let Some(w) = g.db.workouts.iter_mut().find(|w| w.id == id) {
+            w.started_at_ms += (f.shift_secs * 1000.0).round() as i64;
+            w.duration_secs = (w.duration_secs - f.shift_secs).max(0.0);
+            if let Some(gps) = w.gps.as_mut() {
+                gps.distance_m = (gps.distance_m - f.distance_m).max(0.0);
+                gps.moving_secs = (gps.moving_secs - f.secs).max(0.0);
+                gps.point_count = real.len() as u32;
+                if let Some(p) = real.first() {
+                    gps.start_lat = p.lat;
+                    gps.start_lon = p.lon;
+                }
+                gps.filled_start = None;
+            }
+        }
+        g.resort(&id);
+        g.save()
+    }
+
     /// A trip entered after the fact on a map (a drive or a safari that
     /// wasn't recorded): its way, as stops in order or a road route's
     /// points, becomes the track, with the distance measured along it.
@@ -557,6 +787,7 @@ impl Engine {
                 start_lon: points[0].lon,
                 point_count: track.len() as u32,
                 steps: None,
+                filled_start: None,
             }),
             timer: None,
             breath: None,
@@ -880,6 +1111,7 @@ impl Engine {
             start_lon: gl.start_lon.unwrap_or(0.0),
             point_count: gl.points,
             steps: (gl.steps > 0).then_some(gl.steps),
+            filled_start: None,
         });
         let timer = s.timer.as_ref().map(|t| {
             let st = session::timer_status(t, s.elapsed_ms(now_ms));
@@ -1187,6 +1419,18 @@ pub fn flatten_program(program: TimerProgram) -> Vec<FlatStep> {
 #[uniffi::export]
 pub fn program_total_secs(program: TimerProgram) -> u64 {
     session::program_secs(&program)
+}
+
+/// The stops along a track (see [track_stops]).
+#[uniffi::export]
+pub fn find_stops(track: Vec<TrackPoint>) -> Vec<TrackStop> {
+    track_stops(&track)
+}
+
+/// The segment a filled-in start's points have ([FILLED_SEG]).
+#[uniffi::export]
+pub fn filled_seg() -> u32 {
+    FILLED_SEG
 }
 
 #[uniffi::export]

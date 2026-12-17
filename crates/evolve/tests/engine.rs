@@ -598,3 +598,160 @@ fn activities_gather_in_groups() {
     assert_eq!(groups[0].kinds[0], WorkoutKind::Boat);
     assert_eq!(groups[0].label, "Vehicle");
 }
+
+#[test]
+fn a_late_start_is_filled_in_and_stops_are_marked() {
+    let (dir, e) = engine();
+    // A boat ride recorded late: it began at the dock (40.0, -73.97), but the
+    // recording began 2 km out. North 1 km at 5 m/s, 20 minutes stopped for a
+    // swim (the boat swinging about), then 3 km back to the dock.
+    let t0 = 10_000_000;
+    e.start_gps(WorkoutKind::Boat, t0).unwrap();
+    let deg_per_m = 1.0 / 111_195.0;
+    let p = |m: f64, t: i64| TrackPoint {
+        lat: 40.0 + m * deg_per_m,
+        lon: -73.97,
+        alt: None,
+        t_ms: t,
+        accuracy: 5.0,
+        seg: 0,
+    };
+    let mut t = t0;
+    for s in 0..=200 {
+        t = t0 + s * 1000;
+        e.add_point(p(2000.0 + 5.0 * s as f64, t)).unwrap();
+    }
+    for k in 1..=24 {
+        t += 50_000;
+        e.add_point(p(3000.0 + if k % 2 == 0 { 12.0 } else { -12.0 }, t))
+            .unwrap();
+    }
+    for s in 1..=600 {
+        t += 1000;
+        e.add_point(p(3000.0 - 5.0 * s as f64, t)).unwrap();
+    }
+    let id = e
+        .finish_session(t + 1000, "Harbour".into(), "".into(), None, false)
+        .unwrap();
+    // Something else that day, between when the ride really began and when it was recorded.
+    let other = e
+        .log_manual(
+            WorkoutKind::Meditation,
+            "".into(),
+            t0 - 200_000,
+            600.0,
+            None,
+            "".into(),
+        )
+        .unwrap();
+    assert_eq!(e.history(HistoryFilter::default())[0].id, id);
+
+    let before = e.workout(id.clone()).unwrap();
+    let late = e.late_start(id.clone()).unwrap();
+    assert!((late.gap_m - 2000.0).abs() < 10.0, "{}", late.gap_m);
+    assert!(late.filled.is_none());
+    // At the ride's own speed, about 7 minutes.
+    assert!(
+        (300.0..=600.0).contains(&late.suggested_secs),
+        "{}",
+        late.suggested_secs
+    );
+
+    // The swim is a stop (waiting at the start or after arriving wouldn't be).
+    let track = e.track(id.clone());
+    let stops = find_stops(track.clone());
+    assert_eq!(stops.len(), 1, "{stops:?}");
+    assert!(stops[0].to_ms - stops[0].from_ms >= 19 * 60_000);
+    assert!(((stops[0].lat - 40.0) / deg_per_m - 3000.0).abs() < 20.0);
+
+    // A preview changes nothing.
+    let preview = e.late_start_preview(id.clone(), 420.0);
+    assert_eq!(preview[0].seg, FILLED_SEG);
+    assert!(((preview[0].lat - 40.0) / deg_per_m).abs() < 1.0); // from the dock
+    assert_eq!(e.track(id.clone()).len(), track.len());
+
+    e.fill_late_start(id.clone(), 420.0).unwrap();
+    let w = e.workout(id.clone()).unwrap();
+    let f = w.gps.as_ref().unwrap().filled_start.clone().unwrap();
+    assert!((f.distance_m - 2000.0).abs() < 10.0);
+    assert_eq!(w.started_at_ms, t0 - 420_000);
+    assert!((w.duration_secs - before.duration_secs - 420.0).abs() < 0.01);
+    let g = w.gps.as_ref().unwrap();
+    assert!((g.distance_m - before.gps.as_ref().unwrap().distance_m - f.distance_m).abs() < 0.01);
+    assert!((g.start_lat - 40.0).abs() < 1e-6);
+    // It started before the meditation now.
+    assert_eq!(e.history(HistoryFilter::default())[0].id, other);
+    let filled = e.track(id.clone());
+    assert_eq!(filled[0].seg, FILLED_SEG);
+    assert_eq!(filled[0].t_ms, t0 - 420_000);
+    assert_eq!(find_stops(filled.clone()).len(), 1);
+    assert!(e.late_start(id.clone()).unwrap().filled.is_some());
+    // Thinning keeps the filled-in start apart, and the stop.
+    e.thin_track(id.clone(), 1000.0).unwrap();
+    let thin = e.track(id.clone());
+    assert!(thin.iter().any(|p| p.seg == FILLED_SEG));
+    assert_eq!(find_stops(thin).len(), 1);
+
+    // Filled in again with another time: replaced, not added to.
+    e.fill_late_start(id.clone(), 600.0).unwrap();
+    let w2 = e.workout(id.clone()).unwrap();
+    assert_eq!(w2.started_at_ms, t0 - 600_000);
+    assert!((w2.duration_secs - before.duration_secs - 600.0).abs() < 0.01);
+
+    // And taken off again, after a restart: as recorded.
+    drop(e);
+    let e = Engine::new(dir.path().to_string_lossy().into()).unwrap();
+    e.unfill_late_start(id.clone()).unwrap();
+    let w3 = e.workout(id.clone()).unwrap();
+    assert_eq!(w3.started_at_ms, before.started_at_ms);
+    assert!((w3.duration_secs - before.duration_secs).abs() < 0.01);
+    let (g3, g0) = (w3.gps.unwrap(), before.gps.unwrap());
+    assert!((g3.distance_m - g0.distance_m).abs() < 0.01);
+    assert!((g3.moving_secs - g0.moving_secs).abs() < 0.01);
+    assert_eq!((g3.start_lat, g3.filled_start), (g0.start_lat, None));
+    assert!(e.track(id.clone()).iter().all(|p| p.seg != FILLED_SEG));
+    assert_eq!(e.history(HistoryFilter::default())[0].id, id);
+}
+
+#[test]
+fn no_late_start_for_a_round_trip_or_a_drawn_route() {
+    let (_dir, e) = engine();
+    e.start_gps(WorkoutKind::Walk, 0).unwrap();
+    let deg_per_m = 1.0 / 111_195.0;
+    let p = |m: f64, t: i64| TrackPoint {
+        lat: 40.0 + m * deg_per_m,
+        lon: -73.97,
+        alt: None,
+        t_ms: t,
+        accuracy: 5.0,
+        seg: 0,
+    };
+    for s in 0..=300 {
+        let m = if s <= 150 { s as f64 } else { 300.0 - s as f64 };
+        e.add_point(p(m, s * 1000)).unwrap();
+    }
+    let id = e
+        .finish_session(301_000, "".into(), "".into(), None, false)
+        .unwrap();
+    assert!(e.late_start(id).is_none());
+    let drawn = e
+        .log_route(
+            WorkoutKind::Boat,
+            "".into(),
+            0,
+            600.0,
+            vec![
+                LatLon {
+                    lat: 40.0,
+                    lon: -73.97,
+                },
+                LatLon {
+                    lat: 40.1,
+                    lon: -73.97,
+                },
+            ],
+            "".into(),
+        )
+        .unwrap();
+    assert!(e.late_start(drawn).is_none());
+}

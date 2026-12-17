@@ -41,12 +41,18 @@ fn off_line_m(a: &TrackPoint, b: &TrackPoint, p: &TrackPoint) -> f64 {
 /// The track with fewer points: those that keep it within `tolerance_m` of
 /// where it went (Douglas–Peucker, a segment at a time, each segment's
 /// first and last point always kept). Straight stretches lose nearly all
-/// their points, bends keep theirs. 0 keeps every point.
+/// their points, bends keep theirs. The first and last point of each stop
+/// (see [stops]) are kept too, so a stop on a straight stretch still shows
+/// how long it lasted. 0 keeps every point.
 pub fn simplify(track: &[TrackPoint], tolerance_m: f64) -> Vec<TrackPoint> {
     if tolerance_m <= 0.0 || track.len() < 3 {
         return track.to_vec();
     }
     let mut keep = vec![false; track.len()];
+    for (a, b) in stops(track, STOP_RADIUS_M, STOP_MIN_MS) {
+        keep[a] = true;
+        keep[b] = true;
+    }
     let mut start = 0;
     while start < track.len() {
         let mut end = start;
@@ -55,7 +61,9 @@ pub fn simplify(track: &[TrackPoint], tolerance_m: f64) -> Vec<TrackPoint> {
         }
         keep[start] = true;
         keep[end] = true;
-        let mut stack = vec![(start, end)];
+        // Between the points that must stay, the bends are found.
+        let anchors: Vec<usize> = (start..=end).filter(|&i| keep[i]).collect();
+        let mut stack: Vec<(usize, usize)> = anchors.windows(2).map(|w| (w[0], w[1])).collect();
         while let Some((a, b)) = stack.pop() {
             if b <= a + 1 {
                 continue;
@@ -77,6 +85,49 @@ pub fn simplify(track: &[TrackPoint], tolerance_m: f64) -> Vec<TrackPoint> {
         start = end + 1;
     }
     track.iter().zip(keep).filter(|(_, k)| *k).map(|(p, _)| p.clone()).collect()
+}
+
+/// Staying within this of one spot counts as stopped (GPS wanders, and a
+/// boat at anchor swings round).
+pub const STOP_RADIUS_M: f64 = 50.0;
+/// Stopped this long is a stop worth marking (out of the car for a walk, off
+/// the boat for a swim).
+pub const STOP_MIN_MS: i64 = 10 * 60_000;
+
+/// Where the track stood still: runs of points (first and last index) that
+/// stay within `radius_m` of the first for at least `min_ms`. A pause in
+/// between doesn't matter (paused there is still stopped there); stops
+/// close together in time and place are one.
+pub fn stops(track: &[TrackPoint], radius_m: f64, min_ms: i64) -> Vec<(usize, usize)> {
+    let mut out: Vec<(usize, usize)> = vec![];
+    let mut i = 0;
+    while i < track.len() {
+        let a = &track[i];
+        let mut j = i;
+        while j + 1 < track.len()
+            && haversine_m(a.lat, a.lon, track[j + 1].lat, track[j + 1].lon) <= radius_m
+        {
+            j += 1;
+        }
+        if j > i && track[j].t_ms - a.t_ms >= min_ms {
+            // A fix that wandered out of the circle broke one stop in two: join them.
+            if let Some(last) = out.last_mut() {
+                let p = &track[last.0];
+                if a.t_ms - track[last.1].t_ms <= 2 * 60_000
+                    && haversine_m(p.lat, p.lon, a.lat, a.lon) <= 2.0 * radius_m
+                {
+                    last.1 = j;
+                    i = j + 1;
+                    continue;
+                }
+            }
+            out.push((i, j));
+            i = j + 1;
+        } else {
+            i += 1;
+        }
+    }
+    out
 }
 
 /// The way from one place to another along the Earth (a great circle), a
@@ -190,6 +241,50 @@ mod tests {
         assert_eq!(simplify(&t, 0.0).len(), t.len());
         // The length hardly changes.
         assert!((track_length_m(&s) - track_length_m(&t)).abs() < 1.0);
+    }
+
+    fn at(lat: f64, lon: f64, t_s: i64) -> TrackPoint {
+        TrackPoint {
+            lat,
+            lon,
+            alt: None,
+            t_ms: t_s * 1000,
+            accuracy: 5.0,
+            seg: 0,
+        }
+    }
+
+    #[test]
+    fn stops_are_found_and_survive_thinning() {
+        // East at 5 m/s for 10 minutes, 20 minutes stopped (a few fixes
+        // wandering about), then on east for 10 more.
+        let step = 0.000_045; // about 5 m
+        let mut t: Vec<TrackPoint> = (0..600).map(|s| at(0.0, s as f64 * step, s)).collect();
+        let here = 600.0 * step;
+        for k in 0..12 {
+            let wobble = if k % 2 == 0 { 0.0001 } else { -0.0001 }; // about 11 m
+            t.push(at(wobble, here + wobble, 600 + k * 100));
+        }
+        t.extend((0..600).map(|s| at(0.0, here + s as f64 * step, 1800 + s)));
+        let found = stops(&t, STOP_RADIUS_M, STOP_MIN_MS);
+        assert_eq!(found.len(), 1, "{found:?}");
+        let (a, b) = found[0];
+        assert!(
+            t[b].t_ms - t[a].t_ms >= 19 * 60_000,
+            "{}",
+            t[b].t_ms - t[a].t_ms
+        );
+        // Thinned hard, the stop is still there, as long as it was.
+        let thin = simplify(&t, 1000.0);
+        assert!(thin.len() <= 6, "{}", thin.len());
+        let again = stops(&thin, STOP_RADIUS_M, STOP_MIN_MS);
+        assert_eq!(again.len(), 1);
+        assert!(thin[again[0].1].t_ms - thin[again[0].0].t_ms >= 19 * 60_000);
+        // A short wait (a red light) isn't a stop.
+        let mut short: Vec<TrackPoint> = (0..600).map(|s| at(0.0, s as f64 * step, s)).collect();
+        short.push(at(0.0, here, 700));
+        short.extend((0..600).map(|s| at(0.0, here + s as f64 * step, 760 + s)));
+        assert!(stops(&short, STOP_RADIUS_M, STOP_MIN_MS).is_empty());
     }
 
     #[test]

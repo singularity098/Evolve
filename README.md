@@ -36,7 +36,19 @@ on a GPS activity's map, which takes the drag for itself):
   GPS track as GPX. **Fewer points…** thins a track to take less room: a
   slider sets how closely it must keep to the way it went (from 1 m to
   1 km), the map shows the result and the points and size it would keep,
-  and the distance and times stay as recorded.
+  and the distance and times stay as recorded (and a stop keeps how long
+  it lasted). Where a GPS activity stood still for 10 minutes or more
+  (within ~50 m: out of the car for a walk, off the boat for a snorkel)
+  the map marks it with an amber pause sign, and the stops are listed with
+  their times and how long each was (waiting to set off, or the recording
+  left running after arriving, doesn't count). **Late start…** is offered
+  when a recorded GPS activity ended more than 100 m from where its
+  recording began: the recording probably started late. The missed start
+  is filled in from where it ended (taken as where it began) straight to
+  where the recording began, dashed on the map; a slider sets how long it
+  took (at first, what the trip's average speed suggests), and the
+  distance, moving time, time and start time grow to match. It can be
+  changed or taken off again (**Undo**), on any past activity.
 * **Graphs**: body weight; for any exercise its heaviest set, estimated
   one-rep max, volume and reps; lifting volume; distance, pace, speed,
   climb, steps and duration (by kind); longest and average breath hold;

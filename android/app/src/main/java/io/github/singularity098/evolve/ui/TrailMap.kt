@@ -18,6 +18,8 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import io.github.singularity098.evolve.core.LatLon
 import io.github.singularity098.evolve.core.TrackPoint
+import io.github.singularity098.evolve.core.TrackStop
+import io.github.singularity098.evolve.core.filledSeg
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
@@ -29,6 +31,7 @@ import org.maplibre.android.style.layers.CircleLayer
 import org.maplibre.android.style.layers.LineLayer
 import org.maplibre.android.style.layers.Property
 import org.maplibre.android.style.layers.PropertyFactory
+import org.maplibre.android.style.layers.SymbolLayer
 import org.maplibre.android.style.sources.GeoJsonSource
 import org.maplibre.geojson.Feature
 import org.maplibre.geojson.FeatureCollection
@@ -45,6 +48,8 @@ import org.maplibre.geojson.Point
  * For drawing a route: [stops] are marked with dots, [onTap] hears taps on
  * the map, [center] is where to start when there's nothing to show yet,
  * and with [autoFit] false the trail is fitted only when [recenter] changes.
+ * A start filled in afterwards (the recording began late) is dashed, and
+ * [stopped] marks where a trip stood still for a while.
  */
 @Composable
 fun TrailMap(
@@ -60,6 +65,7 @@ fun TrailMap(
     onTap: ((LatLon) -> Unit)? = null,
     center: LatLon? = null,
     autoFit: Boolean = true,
+    stopped: List<TrackStop> = emptyList(),
 ) {
     val context = LocalContext.current
     val look = LocalLook.current
@@ -120,6 +126,19 @@ fun TrailMap(
             st.addSource(GeoJsonSource("start"))
             st.addSource(GeoJsonSource("here"))
             st.addSource(GeoJsonSource("stops"))
+            st.addSource(GeoJsonSource("filled"))
+            st.addSource(GeoJsonSource("stopped"))
+            st.addImage(STOP_ICON, stopIcon(context.resources.displayMetrics.density))
+            // A filled-in start: dashed, under the trail, as a guess at the way.
+            st.addLayer(
+                LineLayer("filled-line", "filled").withProperties(
+                    PropertyFactory.lineColor(if (style.dark) android.graphics.Color.rgb(198, 255, 0) else look.paintB.toArgb()),
+                    PropertyFactory.lineWidth(4f),
+                    PropertyFactory.lineOpacity(0.85f),
+                    PropertyFactory.lineDasharray(arrayOf(1.2f, 1.8f)),
+                    PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
+                )
+            )
             st.addLayer(
                 LineLayer("trail-casing", "trail").withProperties(
                     // Dark map: a dark casing so the lime trail pops off the pale roads.
@@ -149,6 +168,13 @@ fun TrailMap(
                 )
             )
             st.addLayer(
+                SymbolLayer("stopped-icons", "stopped").withProperties(
+                    PropertyFactory.iconImage(STOP_ICON),
+                    PropertyFactory.iconAllowOverlap(true),
+                    PropertyFactory.iconIgnorePlacement(true),
+                )
+            )
+            st.addLayer(
                 CircleLayer("start-dot", "start").withProperties(
                     PropertyFactory.circleRadius(7f),
                     PropertyFactory.circleColor(android.graphics.Color.rgb(95, 211, 154)),
@@ -168,13 +194,16 @@ fun TrailMap(
         }
     }
 
-    // The trail, a line per segment (pauses break it).
+    // The trail, a line per segment (pauses break it); a filled-in start apart.
     LaunchedEffect(loaded, trail, stops, recenter) {
         val st = loaded ?: return@LaunchedEffect
-        val lines = trail.groupBy { it.seg }.values.filter { it.size >= 2 }.map { seg ->
-            Feature.fromGeometry(LineString.fromLngLats(seg.map { Point.fromLngLat(it.lon, it.lat) }))
-        }
-        st.getSourceAs<GeoJsonSource>("trail")?.setGeoJson(FeatureCollection.fromFeatures(lines))
+        val filled = filledSeg()
+        val (guessed, recorded) = trail.groupBy { it.seg }.filter { it.value.size >= 2 }.entries.partition { it.key == filled }
+        fun lines(segs: List<Map.Entry<UInt, List<TrackPoint>>>) = FeatureCollection.fromFeatures(
+            segs.map { (_, seg) -> Feature.fromGeometry(LineString.fromLngLats(seg.map { Point.fromLngLat(it.lon, it.lat) })) }
+        )
+        st.getSourceAs<GeoJsonSource>("trail")?.setGeoJson(lines(recorded))
+        st.getSourceAs<GeoJsonSource>("filled")?.setGeoJson(lines(guessed))
         val start = trail.firstOrNull()?.let { LatLon(it.lat, it.lon) } ?: stops.firstOrNull()
         st.getSourceAs<GeoJsonSource>("start")?.setGeoJson(
             start?.let { Feature.fromGeometry(Point.fromLngLat(it.lon, it.lat)) }?.let { FeatureCollection.fromFeature(it) }
@@ -206,6 +235,13 @@ fun TrailMap(
         )
     }
 
+    LaunchedEffect(loaded, stopped) {
+        val st = loaded ?: return@LaunchedEffect
+        st.getSourceAs<GeoJsonSource>("stopped")?.setGeoJson(
+            FeatureCollection.fromFeatures(stopped.map { Feature.fromGeometry(Point.fromLngLat(it.lon, it.lat)) })
+        )
+    }
+
     // Nothing to show yet: start where asked.
     LaunchedEffect(map, center) {
         val m = map ?: return@LaunchedEffect
@@ -229,4 +265,26 @@ fun TrailMap(
     }
 
     AndroidView(factory = { mapView }, modifier = modifier)
+}
+
+private const val STOP_ICON = "stop-icon"
+
+/** Where a trip stood still: an amber disc with a white ring and pause bars. */
+private fun stopIcon(density: Float): android.graphics.Bitmap {
+    val size = (26 * density).toInt()
+    val bmp = android.graphics.Bitmap.createBitmap(size, size, android.graphics.Bitmap.Config.ARGB_8888)
+    val c = android.graphics.Canvas(bmp)
+    val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+    val r = size / 2f
+    paint.color = android.graphics.Color.WHITE
+    c.drawCircle(r, r, r, paint)
+    paint.color = android.graphics.Color.rgb(255, 167, 38)
+    c.drawCircle(r, r, r - 2.5f * density, paint)
+    paint.color = android.graphics.Color.WHITE
+    val barW = 2.6f * density
+    val barH = 9f * density
+    val gap = 2.4f * density
+    c.drawRoundRect(r - gap - barW, r - barH / 2, r - gap, r + barH / 2, barW / 2, barW / 2, paint)
+    c.drawRoundRect(r + gap, r - barH / 2, r + gap + barW, r + barH / 2, barW / 2, barW / 2, paint)
+    return bmp
 }

@@ -50,6 +50,12 @@ import io.github.singularity098.evolve.Store
 import io.github.singularity098.evolve.core.HistoryFilter
 import io.github.singularity098.evolve.core.TimerMode
 import io.github.singularity098.evolve.core.ThinPreview
+import io.github.singularity098.evolve.core.LateStart
+import io.github.singularity098.evolve.core.TrackPoint
+import io.github.singularity098.evolve.core.findStops
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.graphics.Color
+import kotlin.math.roundToInt
 import io.github.singularity098.evolve.core.Workout
 import androidx.compose.material3.Slider
 import androidx.compose.runtime.LaunchedEffect
@@ -173,6 +179,11 @@ private fun WorkoutDetail(
     // Read again when the workout changes (its track thinned, say).
     val track = remember(w) { if (w.gps != null) store.engine.track(w.id) else emptyList() }
     var thinning by rememberSaveable(w.id) { mutableStateOf(false) }
+    // Where a trip stood still for a while, and whether it looks like its recording began late.
+    val stopped = remember(track) { if (track.size > 2) findStops(track) else emptyList() }
+    val late = remember(w) { if (w.gps != null) store.engine.lateStart(w.id) else null }
+    var filling by rememberSaveable(w.id) { mutableStateOf(false) }
+    var unfilling by remember { mutableStateOf(false) }
     // As Settings say unless the sun/moon button pins light or dark; kept between the small and the full-screen map.
     var pinned by rememberSaveable(w.id) { mutableStateOf<Boolean?>(null) }
     val mapStyle = rememberMapStyle(s, pinned)
@@ -183,9 +194,15 @@ private fun WorkoutDetail(
         ThinTrack(store, w, mapStyle, onClose = close)
         return
     }
+    if (mapOpen && filling && late != null) {
+        val close = { filling = false; onMapOpen(false) }
+        BackHandler { close() }
+        FillStart(store, w, late, mapStyle, onClose = close)
+        return
+    }
     if (mapOpen && track.isNotEmpty()) {
         BackHandler { onMapOpen(false) }
-        FullMap(track, mapStyle, onDark = { pinned = it }, onClose = { onMapOpen(false) })
+        FullMap(track, stopped, mapStyle, onDark = { pinned = it }, onClose = { onMapOpen(false) })
         return
     }
 
@@ -221,7 +238,7 @@ private fun WorkoutDetail(
                 if (track.isNotEmpty()) {
                     // A preview: a tap opens the map full screen, to pan and zoom.
                     Box(Modifier.fillMaxWidth().height(300.dp).clip(RoundedCornerShape(20.dp))) {
-                        TrailMap(track, null, Modifier.fillMaxSize(), interactive = false, style = mapStyle)
+                        TrailMap(track, null, Modifier.fillMaxSize(), interactive = false, style = mapStyle, stopped = stopped)
                         Box(Modifier.matchParentSize().clickable(onClickLabel = "Open the map") { onMapOpen(true) })
                         FilledTonalIconButton(
                             onClick = { onMapOpen(true) },
@@ -272,6 +289,49 @@ private fun WorkoutDetail(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                                 TextButton(onClick = { thinning = true; onMapOpen(true) }) { Text("Fewer points…") }
+                            }
+                        }
+                        if (stopped.isNotEmpty()) {
+                            Column(Modifier.padding(horizontal = 14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(if (stopped.size == 1) "One stop" else "${stopped.size} stops", style = MaterialTheme.typography.titleSmall)
+                                stopped.forEach { st ->
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Box(Modifier.size(12.dp).clip(CircleShape).background(StopAmber))
+                                        Text(
+                                            "${timeLabel(st.fromMs)} – ${timeLabel(st.toMs)}",
+                                            Modifier.padding(start = 10.dp).weight(1f),
+                                            style = MaterialTheme.typography.bodyMedium,
+                                        )
+                                        Text(
+                                            spanLabel((st.toMs - st.fromMs) / 1000.0),
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                                Text(
+                                    "Where it stood still for 10 minutes or more: out of the car, or off the boat.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                        late?.let { l ->
+                            Row(Modifier.padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                                val f = l.filled
+                                Text(
+                                    if (f != null) "Start filled in: ${formatDistance(f.distanceM, s.distanceUnit)} and ${spanLabel(f.secs)} added"
+                                    else "Ended ${formatDistance(l.gapM, s.distanceUnit)} from where the recording began",
+                                    Modifier.weight(1f),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                if (f == null) {
+                                    TextButton(onClick = { filling = true; onMapOpen(true) }) { Text("Late start…") }
+                                } else {
+                                    TextButton(onClick = { filling = true; onMapOpen(true) }) { Text("Change") }
+                                    TextButton(onClick = { unfilling = true }) { Text("Undo") }
+                                }
                             }
                         }
                         if (!kindIsFitness(w.kind)) {
@@ -428,6 +488,19 @@ private fun WorkoutDetail(
             dismissButton = { TextButton(onClick = { editing = false }) { Text("Cancel") } },
         )
     }
+    if (unfilling) {
+        ConfirmDialog(
+            "Take the filled-in start off?",
+            "The activity goes back to how it was recorded.",
+            "Take off",
+            onConfirm = {
+                unfilling = false
+                store.act { unfillLateStart(w.id) }
+                store.say("Start taken off")
+            },
+            onClose = { unfilling = false },
+        )
+    }
     if (deleting) {
         ConfirmDialog(
             "Delete “${w.name}”?",
@@ -444,10 +517,16 @@ private fun WorkoutDetail(
 
 /** A saved workout's trail, full screen: drag to pan, pinch to zoom. */
 @Composable
-private fun FullMap(track: List<io.github.singularity098.evolve.core.TrackPoint>, style: MapStyle, onDark: (Boolean) -> Unit, onClose: () -> Unit) {
+private fun FullMap(
+    track: List<TrackPoint>,
+    stopped: List<io.github.singularity098.evolve.core.TrackStop>,
+    style: MapStyle,
+    onDark: (Boolean) -> Unit,
+    onClose: () -> Unit,
+) {
     var refit by remember { mutableIntStateOf(0) }
     Box(Modifier.fillMaxSize()) {
-        TrailMap(track, null, Modifier.fillMaxSize(), recenter = refit, style = style)
+        TrailMap(track, null, Modifier.fillMaxSize(), recenter = refit, style = style, stopped = stopped)
         FilledTonalIconButton(
             onClick = onClose,
             modifier = Modifier.align(Alignment.TopStart).statusBarsPadding().padding(12.dp).size(48.dp),
@@ -461,6 +540,72 @@ private fun FullMap(track: List<io.github.singularity098.evolve.core.TrackPoint>
             }
             FilledTonalIconButton(onClick = { refit++ }, modifier = Modifier.size(48.dp)) {
                 Icon(EvolveIcons.Fit, "Show the whole trail")
+            }
+        }
+    }
+}
+
+/** The stops' marker colour (as on the map). */
+private val StopAmber = Color(0xFFFFA726)
+
+/** A stretch of time in minutes: "40 min", "1 h 5 min". */
+private fun spanLabel(secs: Double): String {
+    val m = (secs / 60).roundToInt().coerceAtLeast(1)
+    return if (m < 60) "$m min" else if (m % 60 == 0) "${m / 60} h" else "${m / 60} h ${m % 60} min"
+}
+
+/**
+ * Recording began late, so the start of the trip is missing: it's filled in
+ * from where the trip ended (taken as where it began) straight to where the
+ * recording began, dashed on the map. The slider sets how long the missed
+ * part took; the distance, time and start time grow to match. It can be
+ * changed or taken off later.
+ */
+@Composable
+private fun FillStart(store: Store, w: Workout, late: LateStart, style: MapStyle, onClose: () -> Unit) {
+    val s = store.settings
+    val first = ((late.filled?.secs ?: late.suggestedSecs) / 60).roundToInt().coerceAtLeast(1)
+    var minutes by rememberSaveable { mutableStateOf(first) }
+    val most = maxOf(60, (late.suggestedSecs / 60 * 3).roundToInt(), first)
+    var preview by remember { mutableStateOf<List<TrackPoint>?>(null) }
+    LaunchedEffect(minutes) {
+        if (preview != null) delay(120)
+        preview = store.ask { lateStartPreview(w.id, minutes * 60.0) }
+    }
+    val stopped = remember(preview) { preview?.takeIf { it.size > 2 }?.let { findStops(it) } ?: emptyList() }
+    Box(Modifier.fillMaxSize()) {
+        preview?.let { TrailMap(it, null, Modifier.fillMaxSize(), style = style, stopped = stopped) }
+        FilledTonalIconButton(
+            onClick = onClose,
+            modifier = Modifier.align(Alignment.TopStart).statusBarsPadding().padding(12.dp).size(48.dp),
+        ) { Icon(EvolveIcons.Back, "Back") }
+        Panel(Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().padding(12.dp)) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Started recording late?", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "It ended ${formatDistance(late.gapM, s.distanceUnit)} from where the recording began. " +
+                        "The missed start is drawn in (dashed) from where it ended, straight to where the recording began.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    "Missed ${spanLabel(minutes * 60.0)}" + (preview?.firstOrNull()?.let { " · began at ${timeLabel(it.tMs)}" } ?: ""),
+                    style = MaterialTheme.typography.bodyLarge,
+                )
+                Slider(minutes.toFloat(), { minutes = it.roundToInt().coerceIn(1, most) }, valueRange = 1f..most.toFloat())
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "The distance and time grow to match. It can be taken off again.",
+                        Modifier.weight(1f),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    TextButton(onClick = {
+                        store.act { fillLateStart(w.id, minutes * 60.0) }
+                        store.say("Start filled in")
+                        onClose()
+                    }, enabled = preview != null) { Text("Fill in") }
+                }
             }
         }
     }

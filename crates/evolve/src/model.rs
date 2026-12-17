@@ -392,7 +392,28 @@ pub struct GpsLog {
     /// Steps from the phone's pedometer (walks, runs and hikes), if it has one.
     #[serde(default)]
     pub steps: Option<u32>,
+    /// Recording began late and the start was filled in afterwards, from
+    /// where the trip ended: what that added (to take it off again).
+    #[serde(default)]
+    pub filled_start: Option<FilledStart>,
 }
+
+/// The beginning of a trip, missed by starting the recording late, filled
+/// in as a straight way from where it ended to where the recording began
+/// (see `Engine::fill_late_start`). Its points are the track's
+/// [FILLED_SEG] segment.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, uniffi::Record)]
+pub struct FilledStart {
+    /// The way added.
+    pub distance_m: f64,
+    /// How long the missed part took (added to the moving time).
+    pub secs: f64,
+    /// How much earlier the activity starts now (added to its time).
+    pub shift_secs: f64,
+}
+
+/// The segment a filled-in start's points have (they come first in the track).
+pub const FILLED_SEG: u32 = u32::MAX;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, uniffi::Enum)]
 #[serde(rename_all = "snake_case")]
