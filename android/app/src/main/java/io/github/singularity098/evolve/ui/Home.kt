@@ -126,7 +126,8 @@ fun HomeScreen(store: Store, host: Host) {
         when {
             kindUsesGps(k) -> host.withLocation(kindCountsSteps(k)) { store.start { startGps(k, now) } }
             k == WorkoutKind.NERVE_GLIDE -> store.start { startNerveGlide(now) }
-            k == WorkoutKind.BREATHING || k == WorkoutKind.MEDITATION || k == WorkoutKind.LIFTING || k == WorkoutKind.STATIONARY_BIKE -> picking = k
+            k == WorkoutKind.BREATHING -> store.start { startBreathing(now) }
+            k == WorkoutKind.MEDITATION || k == WorkoutKind.LIFTING || k == WorkoutKind.STATIONARY_BIKE -> picking = k
         }
     }
 

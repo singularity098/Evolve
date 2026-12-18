@@ -1086,6 +1086,14 @@ private fun BreathScreen(store: Store, session: Session, onFinish: () -> Unit) {
                     Stat(formatDuration(r.holdSecs), "round ${b.rounds.size - minOf(6, b.rounds.size) + i + 1}")
                 }
             }
+        } else {
+            Text(
+                "Never practise in water, or while driving. Change the counts in Settings.",
+                Modifier.padding(start = 32.dp, end = 32.dp, bottom = 16.dp),
+                textAlign = TextAlign.Center,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }

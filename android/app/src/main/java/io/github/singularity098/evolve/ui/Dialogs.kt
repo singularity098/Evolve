@@ -199,17 +199,6 @@ fun StartSheet(store: Store, kind: WorkoutKind, onManual: () -> Unit, onClose: (
                         Text("Already meditated? Enter the time")
                     }
                 }
-                WorkoutKind.BREATHING -> {
-                    Hint(
-                        "Each round: ${s.breathCount} deep breaths, then breathe out fully and hold as long as you can. " +
-                            "Then a full breath in, held for ${s.breathRecoverySecs} seconds, and the next round begins.",
-                        Modifier.padding(top = 8.dp),
-                    )
-                    Hint("Never practise in water, or while driving. Change the counts in Settings.")
-                    Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.End) {
-                        Button(onClick = { go { startBreathing(now) } }) { Text("Begin") }
-                    }
-                }
                 else -> {}
             }
         }
