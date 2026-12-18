@@ -1120,7 +1120,8 @@ private fun NerveScreen(store: Store, session: Session, onFinish: () -> Unit) {
             item {
                 val g = n.glides.firstOrNull()
                 Text(
-                    (if (g != null) "${g.targetSets} ${if (g.targetSets == 1u) "set" else "sets"} of ${g.reps} slow reps on each side. " else "") + caution,
+                    (if (g != null) "${g.targetSets} ${if (g.targetSets == 1u) "set" else "sets"} of ${g.reps} slow reps on each side. " else "") + caution +
+                        " Choose the glides and change the sets and reps in Settings.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
