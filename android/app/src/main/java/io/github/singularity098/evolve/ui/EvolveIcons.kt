@@ -244,11 +244,11 @@ object EvolveIcons {
             weight = 1.7f,
         )
     }
-    /** A car from the side: body, windows' line, two wheels. */
+    /** A car from above, nose up: body, windscreen, rear window, mirrors (like its map marker). */
     val Car: ImageVector by lazy {
         icon(
             "Car",
-            line = "M 5.5 17 L 3.5 17 L 3.5 12.5 L 6 8 C 6.3 7.4 6.9 7 7.6 7 L 16.4 7 C 17.1 7 17.7 7.4 18 8 L 20.5 12.5 L 20.5 17 L 18.5 17 M 14.5 17 L 9.5 17 M 3.5 12.5 L 20.5 12.5 M 12 7 L 12 12.5 M 7.5 19 A 2 2 0 1 1 7.5 15 A 2 2 0 1 1 7.5 19 Z M 16.5 19 A 2 2 0 1 1 16.5 15 A 2 2 0 1 1 16.5 19 Z",
+            line = "M 11 2.5 L 13 2.5 C 15 2.5 16.5 4 16.5 6 L 16.5 18 C 16.5 20 15 21.5 13 21.5 L 11 21.5 C 9 21.5 7.5 20 7.5 18 L 7.5 6 C 7.5 4 9 2.5 11 2.5 Z M 8.8 9 L 15.2 9 L 14.4 11.6 L 9.6 11.6 Z M 9.6 16 L 14.4 16 L 15.1 18.2 L 8.9 18.2 Z M 7.5 9.6 L 5.8 8.8 M 16.5 9.6 L 18.2 8.8",
             weight = 1.7f,
         )
     }
