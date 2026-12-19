@@ -9,6 +9,7 @@ import io.github.singularity098.evolve.core.GpsLive
 import io.github.singularity098.evolve.core.AppLibrary
 import io.github.singularity098.evolve.core.Session
 import io.github.singularity098.evolve.core.Settings
+import io.github.singularity098.evolve.core.WorkoutKind
 import io.github.singularity098.evolve.core.TrackPoint
 import io.github.singularity098.evolve.core.exportFileName
 import kotlinx.coroutines.CoroutineScope
@@ -103,13 +104,21 @@ class Store(private val context: Context) {
     }
 
     fun updateSettings(f: (Settings) -> Settings) {
-        val next = f(settings)
+        val before = settings
+        val next = f(before)
         _library.value = _library.value.copy(settings = next)
         act { setSettings(next) }
+        if (next.reminders != before.reminders) Reminders.schedule(context, next.reminders)
     }
 
+    /** An activity a reminder's notification asked to start: Home starts it, then clears this. */
+    val pendingStart = MutableStateFlow<WorkoutKind?>(null)
+
     fun refresh() {
+        val before = settings.reminders
         _library.value = engine.library()
+        // An import may have brought other reminders.
+        if (settings.reminders != before) Reminders.schedule(context, settings.reminders)
         _session.value = engine.session()
         _historyVersion.value += 1
     }
@@ -146,9 +155,9 @@ class Store(private val context: Context) {
      * Takes a GPS fix; true if it paused the workout: too fast for too long (a car), or back
      * where it started and standing still for a few minutes (over, but not finished).
      */
-    fun addPoint(p: TrackPoint): Boolean {
+    fun addPoint(p: TrackPoint, speedMps: Double? = null): Boolean {
         try {
-            val u = engine.addPoint(p)
+            val u = engine.addFix(p, speedMps)
             _gps.value = u.live
             u.kept?.let { _trail.value = _trail.value + it }
             if (u.paused) pausedBack()

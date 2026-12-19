@@ -396,6 +396,7 @@ fn old_settings_take_new_defaults() {
     assert_eq!(s.activity_sort, ActivitySort::Standard);
     assert!(s.activity_order.is_empty());
     assert!(s.collapsed_groups.is_empty());
+    assert!(s.reminders.is_empty());
     let back: Settings = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
     assert_eq!(back, s);
 }
@@ -765,4 +766,57 @@ fn no_late_start_for_a_round_trip_or_a_drawn_route() {
         )
         .unwrap();
     assert!(e.late_start(drawn).is_none());
+}
+
+#[test]
+fn the_speed_shown_is_the_speed_now_not_the_average() {
+    let (_dir, e) = engine();
+    e.start_gps(WorkoutKind::Plane, 0).unwrap();
+    let deg_per_m = 1.0 / 111_195.0;
+    let p = |m: f64, t: i64| TrackPoint { lat: 40.0 + m * deg_per_m, lon: -73.97, alt: None, t_ms: t, accuracy: 8.0, seg: 0 };
+    // A long taxi at 10 m/s, then a takeoff run up to 80 m/s, without the GPS's own speed:
+    // the speed follows within a few seconds, though the average is still low.
+    let mut m = 0.0;
+    let mut t = 0;
+    for _ in 0..300 {
+        m += 10.0;
+        t += 1000;
+        e.add_point(p(m, t)).unwrap();
+    }
+    for _ in 0..10 {
+        m += 80.0;
+        t += 1000;
+        e.add_point(p(m, t)).unwrap();
+    }
+    let g = e.session().unwrap().gps.unwrap();
+    assert!((g.speed_mps - 80.0).abs() < 1.0, "{}", g.speed_mps);
+    assert!(g.distance_m / g.moving_secs < 15.0);
+    assert_eq!(g.speed_at_ms, Some(t));
+    // With the GPS's own speed: it's taken (eased), and slowing down shows at once.
+    for _ in 0..8 {
+        m += 70.0;
+        t += 1000;
+        e.add_fix(p(m, t), Some(70.0)).unwrap();
+    }
+    let g = e.session().unwrap().gps.unwrap();
+    assert!((g.speed_mps - 70.0).abs() < 0.5, "{}", g.speed_mps);
+    for _ in 0..8 {
+        m += 5.0;
+        t += 1000;
+        e.add_fix(p(m, t), Some(5.0)).unwrap();
+    }
+    let g = e.session().unwrap().gps.unwrap();
+    assert!((g.speed_mps - 5.0).abs() < 0.5, "{}", g.speed_mps);
+}
+
+#[test]
+fn reminders_are_kept_in_the_settings() {
+    let (_dir, e) = engine();
+    let s = e.library().settings;
+    let r = Reminder { id: "r1".into(), kind: WorkoutKind::Run, hour: 6, minute: 45, days: vec![1, 3, 5], note: "Before work".into(), enabled: true };
+    e.set_settings(Settings { reminders: vec![r.clone()], ..s }).unwrap();
+    assert_eq!(e.library().settings.reminders, vec![r]);
+    // One saved with only some fields still reads.
+    let old: Reminder = serde_json::from_str(r#"{"id":"x","kind":"breathing","hour":21}"#).unwrap();
+    assert_eq!((old.kind, old.hour, old.minute, old.enabled), (WorkoutKind::Breathing, 21, 0, true));
 }

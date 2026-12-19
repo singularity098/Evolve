@@ -123,6 +123,18 @@ fun EvolveRoot(store: Store, host: Host) {
                 tab = Tab.History
             }
         }
+        // A reminder's notification, tapped: Home starts its activity, unless one's under way.
+        val pendingStart by store.pendingStart.collectAsStateWithLifecycle()
+        LaunchedEffect(pendingStart, hasSession) {
+            if (pendingStart == null) return@LaunchedEffect
+            if (hasSession) {
+                store.pendingStart.value = null
+                store.say("Finish or discard the activity under way before starting another.")
+            } else {
+                store.drawingRoute.value = false
+                tab = Tab.Home
+            }
+        }
         BackHandler(enabled = tab != Tab.Home && tab != Tab.Workout) { tab = Tab.Home }
 
         // A GPS workout's map takes sideways drags for itself.

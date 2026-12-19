@@ -62,7 +62,8 @@ on a GPS activity's map, which takes the drag for itself):
   for its numbers (activities, active days, time, best streak, how far you
   walked, ran or rode, what you lifted, the longest and farthest outings).
 * **Settings**: design routines and interval programs, the exercise
-  library, the weigh-in log; keeping the screen on, sounds (and whether
+  library, the weigh-in log; reminders (a notification at a time you set, on
+  the days you pick, for any activity: tap it and that activity starts); keeping the screen on, sounds (and whether
   other apps' music is left alone, turned down or paused while one plays),
   vibration and the default rest; the breathing counts; units; the map
   (light, dark or automatic, and the offline radius); the backup folder;
@@ -95,7 +96,13 @@ on a GPS activity's map, which takes the drag for itself):
   weights.
 * **Walk, run, hike, bike ride.** GPS tracking on a map, the trail drawn
   behind you so the way back is easy to find, with distance, pace or
-  speed, and climb. Pause and resume (the trail breaks while paused). Going
+  speed, and climb. The pace or speed is how fast you're going now (the GPS's
+  own reading, so it keeps up with a plane taking off or landing), not the
+  average, which the history shows. Where you are is drawn as the activity: a
+  walker, runner or hiker who walks or runs while you move, facing the way
+  you're going; a rider; and for trips a plane, car or boat seen from above,
+  turned to the heading. A long trail (a four-hour flight) is thinned to what
+  can be seen as it's drawn, so the map keeps up. Pause and resume (the trail breaks while paused). Going
   far too fast for the activity for a while (driving home from the trail
   without ending the hike: over ~12 mph for a walk or hike, ~20 mph for a
   run, ~45 mph for a ride, for 20–30 s) pauses it by itself, back at the

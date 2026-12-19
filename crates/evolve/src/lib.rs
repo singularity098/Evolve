@@ -987,11 +987,17 @@ impl Engine {
     }
 
     pub fn add_point(&self, point: TrackPoint) -> Result<GpsUpdate> {
+        self.add_fix(point, None)
+    }
+
+    /// [Self::add_point], with the speed the GPS gave with the fix (m/s), if
+    /// any: the speed shown is then the GPS's own, which keeps up at once.
+    pub fn add_fix(&self, point: TrackPoint, speed_mps: Option<f64>) -> Result<GpsUpdate> {
         let mut g = self.lock();
         let last = g.track.last().cloned();
         let s = g.session_mut()?;
         let was_paused = s.paused_at_ms.is_some();
-        let kept = s.add_point(point, last.as_ref());
+        let kept = s.add_fix(point, last.as_ref(), speed_mps);
         let paused = !was_paused && s.paused_at_ms.is_some();
         let live = s.gps.clone().unwrap_or_default();
         if paused {
@@ -1349,6 +1355,30 @@ pub fn format_pace(m: f64, secs: f64, unit: DistanceUnit) -> String {
 #[uniffi::export]
 pub fn format_speed(m: f64, secs: f64, unit: DistanceUnit) -> String {
     format::speed(m, secs, unit)
+}
+
+/// A reminder's days ("Weekdays", "Mon, Wed, Fri"); 0 is Sunday.
+#[uniffi::export]
+pub fn format_reminder_days(days: Vec<u32>) -> String {
+    format::reminder_days(&days)
+}
+
+/// How fast it's going now ("471 mph"), from metres a second.
+#[uniffi::export]
+pub fn format_speed_now(mps: f64, unit: DistanceUnit) -> String {
+    format::speed_now(mps, unit)
+}
+
+/// The pace it's going at now ("8:45 /mi"; none while standing about).
+#[uniffi::export]
+pub fn format_pace_now(mps: f64, unit: DistanceUnit) -> String {
+    format::pace_now(mps, unit)
+}
+
+/// How long a speed reading holds: older, it's no longer known.
+#[uniffi::export]
+pub fn speed_stale_ms() -> i64 {
+    session::SPEED_STALE_MS
 }
 
 #[uniffi::export]

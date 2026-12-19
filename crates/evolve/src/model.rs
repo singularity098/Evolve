@@ -221,6 +221,31 @@ pub struct Settings {
     /// The groups of activities folded away on Home. No longer read: Home
     /// starts with every group folded away. Kept for old exports.
     pub collapsed_groups: Vec<ActivityGroup>,
+    /// Notifications at set times, each to start an activity.
+    pub reminders: Vec<Reminder>,
+}
+
+/// A notification at a time of day, on some days of the week, that starts
+/// an activity when tapped.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, uniffi::Record)]
+#[serde(default)]
+pub struct Reminder {
+    pub id: String,
+    pub kind: WorkoutKind,
+    /// Local time of day, 24-hour.
+    pub hour: u32,
+    pub minute: u32,
+    /// Days it goes off, 0 = Sunday to 6 = Saturday; empty is every day.
+    pub days: Vec<u32>,
+    /// Shown in the notification under the activity's name (may be empty).
+    pub note: String,
+    pub enabled: bool,
+}
+
+impl Default for Reminder {
+    fn default() -> Self {
+        Reminder { id: String::new(), kind: WorkoutKind::Walk, hour: 8, minute: 0, days: vec![], note: String::new(), enabled: true }
+    }
 }
 
 /// How the activities to start are ordered on Home.
@@ -298,6 +323,7 @@ impl Default for Settings {
             glide_reps: crate::glides::DEFAULT_REPS,
             glides: crate::glides::catalogue().into_iter().map(|g| g.id).collect(),
             collapsed_groups: vec![],
+            reminders: vec![],
         }
     }
 }

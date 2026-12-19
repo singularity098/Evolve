@@ -22,6 +22,7 @@ class EvolveApplication : Application() {
         MapLibre.getInstance(this)
         store = Store(this)
         MapCache.prune(this)
+        Reminders.schedule(this, store.settings.reminders)
         // A workout that was under way when the app was last closed goes on.
         if (store.session.value != null) WorkoutService.start(this)
     }

@@ -5,6 +5,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -23,6 +24,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -194,11 +197,18 @@ fun Panel(modifier: Modifier = Modifier, onClick: (() -> Unit)? = null, content:
 @Composable
 fun Stat(value: String, label: String, modifier: Modifier = Modifier, big: Boolean = false) {
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(
-            value,
-            style = if (big) MaterialTheme.typography.displaySmall else MaterialTheme.typography.headlineSmall,
-            maxLines = 1,
-        )
+        // Too wide for its share of the row ("1,816.48 mi", "471 mph" beside a
+        // plane's altitude): made smaller to fit, rather than cut off.
+        val style = if (big) MaterialTheme.typography.displaySmall else MaterialTheme.typography.headlineSmall
+        val measurer = rememberTextMeasurer()
+        BoxWithConstraints(contentAlignment = Alignment.Center) {
+            val room = constraints.maxWidth
+            val wide = remember(value, style, room) {
+                measurer.measure(value, style, maxLines = 1, softWrap = false).size.width
+            }
+            val fitted = if (room in 1 until wide) style.copy(fontSize = style.fontSize * (room.toFloat() / wide * 0.98f)) else style
+            Text(value, style = fitted, maxLines = 1, softWrap = false)
+        }
         Text(
             label.uppercase(),
             style = MaterialTheme.typography.labelSmall,

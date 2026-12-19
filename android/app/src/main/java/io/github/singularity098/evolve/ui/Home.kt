@@ -34,6 +34,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -129,6 +130,14 @@ fun HomeScreen(store: Store, host: Host) {
             k == WorkoutKind.BREATHING -> store.start { startBreathing(now) }
             k == WorkoutKind.MEDITATION || k == WorkoutKind.LIFTING || k == WorkoutKind.STATIONARY_BIKE -> picking = k
         }
+    }
+
+    // Asked for by a reminder's notification.
+    val pendingStart by store.pendingStart.collectAsStateWithLifecycle()
+    LaunchedEffect(pendingStart) {
+        val k = pendingStart ?: return@LaunchedEffect
+        store.pendingStart.value = null
+        pick(k)
     }
 
     if (drawing) {

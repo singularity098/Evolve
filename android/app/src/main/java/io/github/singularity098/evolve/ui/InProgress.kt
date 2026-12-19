@@ -60,6 +60,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -99,8 +100,9 @@ import io.github.singularity098.evolve.core.flattenProgram
 import io.github.singularity098.evolve.core.formatDistance
 import io.github.singularity098.evolve.core.formatDuration
 import io.github.singularity098.evolve.core.formatElevation
-import io.github.singularity098.evolve.core.formatPace
-import io.github.singularity098.evolve.core.formatSpeed
+import io.github.singularity098.evolve.core.formatPaceNow
+import io.github.singularity098.evolve.core.formatSpeedNow
+import io.github.singularity098.evolve.core.speedStaleMs
 import io.github.singularity098.evolve.core.kindLabel
 import io.github.singularity098.evolve.core.kindUsesGps
 import io.github.singularity098.evolve.core.kindUsesSpeed
@@ -598,11 +600,13 @@ private fun GpsScreen(store: Store, session: Session, onFinish: () -> Unit) {
     val paused = session.pausedAtMs != null
     // Where it has stood still for 10 minutes or more, a stop still going on
     // included. Standing still adds no fixes to the trail, so where it is now
-    // goes on the end; found again with each fix kept, and every half minute.
+    // goes on the end; found again every half minute (a stop takes ten minutes to count,
+    // and going over a long trail with every fix kept the phone busy).
     var stopped by remember { mutableStateOf(emptyList<TrackStop>()) }
     val tick = now / 30_000
-    LaunchedEffect(trail.size, tick) {
-        val pts = trail
+    val trailNow by rememberUpdatedState(trail)
+    LaunchedEffect(tick, trail.isEmpty()) {
+        val pts = trailNow
         val h = here
         val upToNow = if (h != null && pts.isNotEmpty()) {
             pts + TrackPoint(h.latitude, h.longitude, null, maxOf(System.currentTimeMillis(), pts.last().tMs), h.accuracy.toDouble(), pts.last().seg)
@@ -620,6 +624,8 @@ private fun GpsScreen(store: Store, session: Session, onFinish: () -> Unit) {
             onUserMoved = { follow = false },
             style = mapStyle,
             stopped = stopped,
+            marker = Marker.of(session.kind),
+            moving = !paused && g?.speedAtMs?.let { now - it <= 10_000 } == true && (g.speedMps) >= 0.5,
         )
         Column(
             Modifier
@@ -632,10 +638,13 @@ private fun GpsScreen(store: Store, session: Session, onFinish: () -> Unit) {
             WorkoutBar(store, session, now, onFinish)
             Row(Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
                 val d = g?.distanceM ?: 0.0
-                val moving = g?.movingSecs ?: 0.0
+                // The speed (or pace) now, not the average: unknown while paused or
+                // when the GPS has given nothing for a while.
+                val at = g?.speedAtMs
+                val v = if (!paused && at != null && now - at <= speedStaleMs()) g.speedMps else 0.0
                 Stat(formatDistance(d, s.distanceUnit), "distance", Modifier.weight(1f))
-                if (kindUsesSpeed(session.kind)) Stat(formatSpeed(d, moving, s.distanceUnit), "speed", Modifier.weight(1f))
-                else Stat(formatPace(d, moving, s.distanceUnit), "pace", Modifier.weight(1f))
+                if (kindUsesSpeed(session.kind)) Stat(formatSpeedNow(v, s.distanceUnit), "speed", Modifier.weight(1f))
+                else Stat(formatPaceNow(v, s.distanceUnit), "pace", Modifier.weight(1f))
                 // A plane's height above sea level, as the GPS has it last (it works in flight mode).
                 if (session.kind == WorkoutKind.PLANE) {
                     val alt = here?.takeIf { it.hasAltitude() }?.altitude ?: trail.lastOrNull { it.alt != null }?.alt

@@ -282,7 +282,10 @@ class WorkoutService : Service() {
                 tMs = loc.time,
                 accuracy = if (loc.hasAccuracy()) loc.accuracy.toDouble() else 10.0,
                 seg = 0u,
-            )
+            ),
+            // The GPS's own speed (from the Doppler shift): right at once, where an
+            // average over fixes lags behind a plane taking off or landing.
+            if (loc.hasSpeed()) loc.speed.toDouble() else null,
         )
         if (autoPaused) onAutoPaused()
         if (loc.hasAccuracy() && loc.accuracy < 50) {

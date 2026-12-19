@@ -46,7 +46,7 @@ import io.github.singularity098.evolve.core.glideCatalogue
 import java.net.URLDecoder
 
 /** Settings' own pages, opened from its list. */
-private enum class SettingsPage { Main, Exercises, Routines, Programs, BodyWeights }
+private enum class SettingsPage { Main, Exercises, Routines, Programs, BodyWeights, Reminders }
 
 @Composable
 fun SettingsScreen(store: Store, host: Host) {
@@ -60,6 +60,7 @@ fun SettingsScreen(store: Store, host: Host) {
         page == SettingsPage.Routines -> RoutinesPage(store, onEdit = { editRoutine = it }, onClose = { page = SettingsPage.Main })
         page == SettingsPage.Programs -> ProgramsPage(store, onEdit = { editProgram = it }, onClose = { page = SettingsPage.Main })
         page == SettingsPage.BodyWeights -> BodyWeightsPage(store, onClose = { page = SettingsPage.Main })
+        page == SettingsPage.Reminders -> RemindersPage(store, onClose = { page = SettingsPage.Main })
         else -> MainSettings(store, host) { page = it }
     }
 }
@@ -90,6 +91,14 @@ private fun MainSettings(store: Store, host: Host, open: (SettingsPage) -> Unit)
         item { NavRow(EvolveIcons.Timer, "Interval programs", "${library.programs.size} timer programs for the stationary bike") { open(SettingsPage.Programs) } }
         item { NavRow(EvolveIcons.Edit, "Exercises", "${library.exercises.size} in the library") { open(SettingsPage.Exercises) } }
         item { NavRow(EvolveIcons.Scale, "Body weight", "Every weigh-in") { open(SettingsPage.BodyWeights) } }
+        item {
+            val on = s.reminders.count { it.enabled }
+            NavRow(
+                EvolveIcons.Calendar, "Reminders",
+                if (s.reminders.isEmpty()) "A notification at set times; tap it to start the activity"
+                else "$on of ${s.reminders.size} on; tap one to start its activity",
+            ) { open(SettingsPage.Reminders) }
+        }
 
         item { SectionTitle("During an activity") }
         item {

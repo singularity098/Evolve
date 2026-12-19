@@ -74,6 +74,7 @@ class MainActivity : ComponentActivity(), Host {
             notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
         preferFastestRefreshRate()
+        if (savedInstanceState == null) Reminders.startKind(intent)?.let { store.pendingStart.value = it }
         setContent {
             val session by store.session.collectAsStateWithLifecycle()
             val screenOn = session?.keepScreenOn == true
@@ -83,6 +84,13 @@ class MainActivity : ComponentActivity(), Host {
             }
             EvolveRoot(store, this)
         }
+    }
+
+    // A reminder tapped while the app was open already.
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        Reminders.startKind(intent)?.let { store.pendingStart.value = it }
     }
 
     override fun onResume() {

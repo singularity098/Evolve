@@ -61,6 +61,14 @@ pub struct GpsLive {
     /// there a few minutes (the activity's over, but wasn't finished); until resumed.
     #[serde(default)]
     pub back_at_start: bool,
+    /// How fast it's going now, in m/s: the GPS's own reading (from the
+    /// Doppler shift, which keeps up with a plane taking off) where it gives
+    /// one, else from the last few seconds of fixes. Not the average.
+    #[serde(default)]
+    pub speed_mps: f64,
+    /// The fix `speed_mps` is as of: an old one means it's no longer known.
+    #[serde(default)]
+    pub speed_at_ms: Option<i64>,
 }
 
 /// The fastest pace, in m/s, a workout of this kind keeps up: anything
@@ -103,10 +111,40 @@ const AWAY_M: f64 = 200.0;
 /// How long standing still back at the start pauses the activity.
 pub const STILL_FOR_MS: i64 = 3 * 60_000;
 
+/// Takes the speed now from a new fix (before it joins `recent`): the GPS's
+/// own reading, eased a little so it doesn't flicker, or else the distance
+/// over the last few seconds of fixes.
+fn update_speed(g: &mut GpsLive, kind: WorkoutKind, p: &TrackPoint, reported_mps: Option<f64>) {
+    let fresh = g.speed_at_ms.is_some_and(|t| p.t_ms >= t && p.t_ms - t <= SPEED_STALE_MS);
+    let reported = reported_mps.filter(|v| v.is_finite() && *v >= 0.0 && *v <= max_jump_mps(kind));
+    let v = match reported {
+        Some(v) => {
+            // Legs' speed wobbles with each stride: eased more, for a steady pace.
+            let k = if kind.is_fitness() && !kind.uses_speed() { 0.35 } else { 0.6 };
+            if fresh { g.speed_mps + k * (v - g.speed_mps) } else { v }
+        }
+        None => match g.recent.iter().rev().find(|f| p.t_ms - f.t_ms >= SPEED_WINDOW_MS) {
+            Some(f) => geo::haversine_m(f.lat, f.lon, p.lat, p.lon) / ((p.t_ms - f.t_ms) as f64 / 1000.0),
+            // Not a window's worth of fixes yet: from the last one, if any.
+            None => match g.recent.last().filter(|f| p.t_ms > f.t_ms) {
+                Some(f) => geo::haversine_m(f.lat, f.lon, p.lat, p.lon) / ((p.t_ms - f.t_ms) as f64 / 1000.0),
+                None => return,
+            },
+        },
+    };
+    g.speed_mps = v;
+    g.speed_at_ms = Some(p.t_ms);
+}
+
 /// The pace is taken over at least this long, so GPS jitter averages out.
 const PACE_WINDOW_MS: i64 = 10_000;
 /// How long the fixes it's taken from are kept.
 const RECENT_MS: i64 = 30_000;
+/// Without the GPS's own speed, the speed now is taken over this long:
+/// long enough to steady it, short enough to keep up.
+const SPEED_WINDOW_MS: i64 = 4_000;
+/// A speed reading older than this is forgotten, not eased from.
+pub const SPEED_STALE_MS: i64 = 15_000;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, uniffi::Record)]
 pub struct TimerSession {
@@ -427,6 +465,11 @@ impl Session {
     /// when it's too inaccurate or too close to the last one to count (GPS
     /// jitter while standing still mustn't add distance).
     pub fn add_point(&mut self, p: TrackPoint, last: Option<&TrackPoint>) -> Option<TrackPoint> {
+        self.add_fix(p, last, None)
+    }
+
+    /// [Self::add_point], with the speed the GPS gave with the fix (m/s), if any.
+    pub fn add_fix(&mut self, p: TrackPoint, last: Option<&TrackPoint>, reported_mps: Option<f64>) -> Option<TrackPoint> {
         if self.paused_at_ms.is_some() {
             return None;
         }
@@ -456,6 +499,7 @@ impl Session {
         let pace = g.recent.iter().rev().find(|f| p.t_ms - f.t_ms >= PACE_WINDOW_MS).map(|f| {
             (f.t_ms, geo::haversine_m(f.lat, f.lon, p.lat, p.lon) / ((p.t_ms - f.t_ms) as f64 / 1000.0))
         });
+        update_speed(g, kind, &p, reported_mps);
         g.recent.push(p.clone());
 
         // How far it has gone, and whether it's standing still (and since when).

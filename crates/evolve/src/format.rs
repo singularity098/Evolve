@@ -97,7 +97,55 @@ pub fn speed(m: f64, secs: f64, unit: DistanceUnit) -> String {
         return format!("0.0 {}/h", if unit == DistanceUnit::Km { "km" } else { "mi" });
     }
     let per_h = distance_value(m, unit) / (secs / 3600.0);
-    format!("{per_h:.1} {}", if unit == DistanceUnit::Km { "km/h" } else { "mph" })
+    speed_text(per_h, unit)
+}
+
+/// A speed in km/h or mph: a decimal below 100 ("12.4 mph"), none above
+/// ("471 mph"), so a plane's still fits beside the other numbers.
+fn speed_text(per_h: f64, unit: DistanceUnit) -> String {
+    let label = if unit == DistanceUnit::Km { "km/h" } else { "mph" };
+    if per_h >= 99.95 {
+        format!("{} {label}", grouped(per_h.round()))
+    } else {
+        format!("{per_h:.1} {label}")
+    }
+}
+
+/// How fast it's going now, from metres a second.
+pub fn speed_now(mps: f64, unit: DistanceUnit) -> String {
+    let mps = if mps.is_finite() { mps.max(0.0) } else { 0.0 };
+    speed_text(distance_value(mps * 3600.0, unit), unit)
+}
+
+/// The pace it's going at now, from metres a second: none while standing
+/// about (slower than 0.5 m/s, a pace of over half an hour a mile).
+pub fn pace_now(mps: f64, unit: DistanceUnit) -> String {
+    if !mps.is_finite() || mps < 0.5 {
+        return format!("–:–– /{}", distance_label(unit));
+    }
+    pace(mps * 3600.0, 3600.0, unit)
+}
+
+/// A reminder's days: "Every day", "Weekdays", "Weekends", or the days
+/// themselves ("Mon, Wed, Fri"); 0 is Sunday.
+pub fn reminder_days(days: &[u32]) -> String {
+    let mut d: Vec<u32> = days.iter().copied().filter(|d| *d < 7).collect();
+    d.sort_unstable();
+    d.dedup();
+    match d.as_slice() {
+        [] | [0, 1, 2, 3, 4, 5, 6] => "Every day".into(),
+        [1, 2, 3, 4, 5] => "Weekdays".into(),
+        [0, 6] => "Weekends".into(),
+        _ => {
+            const NAMES: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+            // Monday first, Sunday last, as a week is read.
+            let mut v: Vec<&str> = d.iter().filter(|x| **x != 0).map(|x| NAMES[*x as usize]).collect();
+            if d.contains(&0) {
+                v.push("Sun");
+            }
+            v.join(", ")
+        }
+    }
 }
 
 pub fn elevation(m: f64, unit: DistanceUnit) -> String {
@@ -174,5 +222,16 @@ mod tests {
         assert_eq!(weight(weight_from(135.0, WeightUnit::Lb), WeightUnit::Lb), "135 lb");
         assert_eq!(weight(62.5, WeightUnit::Kg), "62.5 kg");
         assert_eq!(pace(1609.344, 525.0, DistanceUnit::Mi), "8:45 /mi");
+        assert_eq!(speed(1609.344 * 471.1, 3600.0, DistanceUnit::Mi), "471 mph");
+        assert_eq!(speed(1609.344 * 12.44, 3600.0, DistanceUnit::Mi), "12.4 mph");
+        assert_eq!(speed(1_250_000.0, 3600.0, DistanceUnit::Km), "1,250 km/h");
+        assert_eq!(speed_now(240.0, DistanceUnit::Mi), "537 mph");
+        assert_eq!(speed_now(5.0, DistanceUnit::Km), "18.0 km/h");
+        assert_eq!(pace_now(1609.344 / 525.0, DistanceUnit::Mi), "8:45 /mi");
+        assert_eq!(pace_now(0.2, DistanceUnit::Mi), "–:–– /mi");
+        assert_eq!(reminder_days(&[]), "Every day");
+        assert_eq!(reminder_days(&[5, 1, 2, 3, 4]), "Weekdays");
+        assert_eq!(reminder_days(&[6, 0]), "Weekends");
+        assert_eq!(reminder_days(&[0, 1, 3, 5]), "Mon, Wed, Fri, Sun");
     }
 }
