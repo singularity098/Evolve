@@ -99,8 +99,8 @@ on a GPS activity's map, which takes the drag for itself):
   speed, and climb. The pace or speed is how fast you're going now (the GPS's
   own reading, so it keeps up with a plane taking off or landing), not the
   average, which the history shows. Where you are is drawn as the activity: a
-  walker, runner or hiker who walks or runs while you move, facing the way
-  you're going; a rider; and for trips a plane, car or boat seen from above,
+  walker, runner or hiker who walks or runs while you move, or a rider who
+  pedals, facing the way you're going; and for trips a plane, car or boat seen from above,
   turned to the heading. A long trail (a four-hour flight) is thinned to what
   can be seen as it's drawn, so the map keeps up. Pause and resume (the trail breaks while paused). Going
   far too fast for the activity for a while (driving home from the trail

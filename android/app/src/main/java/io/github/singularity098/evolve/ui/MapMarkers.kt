@@ -17,12 +17,12 @@ import kotlin.math.sin
 /**
  * The "you are here" marker of a GPS activity, drawn as the activity: a plane, car or boat
  * seen from above, turned to its heading; a walker, runner, hiker or rider in a disc, facing
- * the way it's going (left or right), and on foot walking or running while it moves.
+ * the way it's going (left or right), and on foot walking or running (or pedalling) while it moves.
  * Drawn once per map style as bitmaps on a 48 grid ([addImages]); the map only picks one.
  */
 enum class Marker(val rotates: Boolean, val periodMs: Long) {
     PLANE(true, 0), CAR(true, 0), BOAT(true, 0),
-    WALK(false, 1000), RUN(false, 650), HIKE(false, 1100), BIKE(false, 0);
+    WALK(false, 1000), RUN(false, 650), HIKE(false, 1100), BIKE(false, 700);
 
     val animated get() = periodMs > 0
 
@@ -147,9 +147,10 @@ object MapMarkers {
 
     // ------------------------------------------------------------ figures
 
-    private const val BIKE =
-        "M 6 17.5 A 3.5 3.5 0 1 1 6 10.5 A 3.5 3.5 0 1 1 6 17.5 Z M 18 17.5 A 3.5 3.5 0 1 1 18 10.5 A 3.5 3.5 0 1 1 18 17.5 Z " +
-            "M 6 14 L 9.5 8 L 15.5 8 L 18 14 M 9.5 8 L 12 14 L 15.5 8 M 6 14 L 12 14 M 8.5 6 L 11 6 M 15 5.5 L 17 5.5"
+    /** The bicycle on a 24 grid: wheels at (6, 14) and (18, 14), the cranks at (12, 14). */
+    private const val BIKE_FRAME =
+        "M 6 14 L 9.5 8 L 15.5 8 L 18 14 M 9.5 8 L 12 14 L 15.5 8 M 6 14 L 12 14 " +
+            "M 9.5 8 L 9.8 6 M 8.4 6 L 11 6 M 15.5 8 L 16 5.4 L 17.3 5.4"
 
     private class Gait(val amp: Float, val knee: Float, val arm: Float, val elbow: Float, val lean: Float)
 
@@ -173,15 +174,75 @@ object MapMarkers {
         p.strokeCap = Paint.Cap.ROUND
         p.strokeJoin = Paint.Join.ROUND
         if (m == Marker.BIKE) {
-            c.save()
-            c.translate(9f, 9f)
-            c.scale(1.25f, 1.25f)
-            p.strokeWidth = 1.5f
-            c.drawPath(path(BIKE), p)
-            c.restore()
+            rider(c, p, frame)
             return
         }
         figure(c, p, m, frame)
+    }
+
+    /**
+     * A rider on a bicycle, on a 24 grid (moved into the disc): [frame] of [FRAMES] in one turn
+     * of the cranks, or -1 standing still (pedals level). The legs reach from the saddle to the
+     * pedals, knees forward; the wheels' spokes turn as it rolls. The far leg and crank are fainter.
+     */
+    private fun rider(c: Canvas, p: Paint, frame: Int) {
+        val moving = frame >= 0
+        val f = if (moving) frame else 0
+        val pi = PI.toFloat()
+        val crank = if (moving) 2 * pi * f / FRAMES else 0f
+        c.save()
+        c.translate(10.2f, 14.8f)
+        c.scale(1.15f, 1.15f)
+        // Wheels: a rim and three spokes, a quarter of a spoke's turn a frame.
+        p.style = Paint.Style.STROKE
+        p.strokeWidth = 1.4f
+        for (wx in floatArrayOf(6f, 18f)) {
+            c.drawCircle(wx, 14f, 3.5f, p)
+            val spin = f * pi / 6f
+            p.strokeWidth = 0.7f
+            for (k in 0 until 3) {
+                val a = spin + k * 2 * pi / 3
+                c.drawLine(wx - 3.2f * cos(a), 14f - 3.2f * sin(a), wx + 3.2f * cos(a), 14f + 3.2f * sin(a), p)
+            }
+            p.strokeWidth = 1.4f
+        }
+        val hipX = 9.8f
+        val hipY = 5.2f
+        // A leg from the hip to the pedal at crank angle [a], knee to the front.
+        fun leg(a: Float): Path {
+            val px = 12f + 2.1f * cos(a)
+            val py = 14f + 2.1f * sin(a)
+            val l1 = 5.4f
+            val l2 = 5.6f
+            val dx = px - hipX
+            val dy = py - hipY
+            val d = kotlin.math.sqrt(dx * dx + dy * dy).coerceIn(0.5f, l1 + l2 - 0.01f)
+            val base = kotlin.math.atan2(dy, dx)
+            val off = kotlin.math.acos(((l1 * l1 + d * d - l2 * l2) / (2 * l1 * d)).coerceIn(-1f, 1f))
+            val kx = hipX + l1 * cos(base - off)
+            val ky = hipY + l1 * sin(base - off)
+            return Path().apply { moveTo(hipX, hipY); lineTo(kx, ky); lineTo(px, py) }
+        }
+        fun crankArm(a: Float) = Path().apply { moveTo(12f, 14f); lineTo(12f + 2.1f * cos(a), 14f + 2.1f * sin(a)) }
+        // Far side first, fainter.
+        p.alpha = 115
+        p.strokeWidth = 1.2f
+        c.drawPath(crankArm(crank + pi), p)
+        p.strokeWidth = 1.9f
+        c.drawPath(leg(crank + pi), p)
+        p.alpha = 255
+        p.strokeWidth = 1.4f
+        c.drawPath(path(BIKE_FRAME), p)
+        c.drawCircle(12f, 14f, 1.1f, p)
+        p.strokeWidth = 1.2f
+        c.drawPath(crankArm(crank), p)
+        // The rider: leaning to the bars, a hand on them.
+        p.strokeWidth = 1.9f
+        c.drawPath(leg(crank), p)
+        c.drawPath(Path().apply { moveTo(hipX, hipY); lineTo(13.9f, 1.7f); lineTo(15.4f, 3.4f); lineTo(16.6f, 5.2f) }, p)
+        p.style = Paint.Style.FILL
+        c.drawCircle(15.5f, 0.1f, 1.7f, p)
+        c.restore()
     }
 
     /**
