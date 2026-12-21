@@ -282,10 +282,7 @@ private fun MainSettings(store: Store, host: Host, open: (SettingsPage) -> Unit)
             }
         }
 
-        item { SectionTitle("About") }
-        item { Image(androidx.compose.ui.res.painterResource(io.github.singularity098.evolve.R.drawable.evolve_logo), null, Modifier.padding(vertical = 8.dp).size(72.dp)) }
-        item { TextButton(onClick = { about = true }, Modifier.padding(horizontal = 4.dp)) { Text("About Evolve") } }
-        item { Hint("Evolve: weights, walks, runs, hikes, rides, intervals, meditation, breathing and nerve gliding, kept on this phone. Styled after Chippy.") }
+        item { TextButton(onClick = { about = true }, Modifier.padding(horizontal = 4.dp, vertical = 12.dp)) { Text("About Evolve") } }
     }
 
     if (about) AboutDialog(onDismiss = { about = false })

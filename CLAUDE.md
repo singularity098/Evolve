@@ -26,5 +26,5 @@ them would break the export format.
 
 ## Lunar Magma, About and the licence
 
-- Lunar Magma is the name the owner publishes this software under (owner, 2026-12-21). Settings → About Evolve shows its logo, drawn as paths in the theme's colours (`ui/LunarMagma.kt`, with the dialog); the README uses `docs/lunar-magma/`.
+- Lunar Magma is the name the owner publishes this software under (owner, 2026-12-21). Settings → About Evolve shows its logo, drawn as paths in the theme's colours (`ui/LunarMagma.kt`, with the dialog); the README uses `docs/lunar-magma/`. Everything about the app (version, credits, paths, disclaimers) is in the dialog: Settings has only the button, no About section around it (owner, 2026-12-21).
 - Evolve is MIT.
