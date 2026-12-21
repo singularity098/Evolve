@@ -228,5 +228,13 @@ release. Every build is signed with the same (public) key in
 
 ## Licence
 
-GPL-3.0-or-later, as Chippy. Jost is under the SIL Open Font Licence
+[MIT](LICENSE). Jost is under the SIL Open Font Licence
 (`assets/OFL-Jost.txt`).
+
+<p align="center">
+  <sub>Evolve is free software by</sub><br><br>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/lunar-magma/lunar-magma-dark.svg">
+    <img src="docs/lunar-magma/lunar-magma-light.svg" alt="Lunar Magma" width="200">
+  </picture>
+</p>

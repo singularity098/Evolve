@@ -23,3 +23,8 @@ format: only ever add fields (with serde defaults), never rename them.
 In anything the user sees, say **activity**, not "workout" (breathing and meditation aren't
 workouts). Code identifiers, the engine's types and the JSON fields keep `workout`: renaming
 them would break the export format.
+
+## Lunar Magma, About and the licence
+
+- Lunar Magma is the name the owner publishes this software under (owner, 2026-12-21). Settings → About Evolve shows its logo, drawn as paths in the theme's colours (`ui/LunarMagma.kt`, with the dialog); the README uses `docs/lunar-magma/`.
+- Evolve is MIT.

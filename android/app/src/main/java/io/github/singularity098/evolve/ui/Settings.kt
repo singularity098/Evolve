@@ -82,6 +82,7 @@ private fun MainSettings(store: Store, host: Host, open: (SettingsPage) -> Unit)
     val library by store.library.collectAsStateWithLifecycle()
     val s = library.settings
     var importing by remember { mutableStateOf(false) }
+    var about by remember { mutableStateOf(false) }
 
     LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = PaddingValues(bottom = 32.dp)) {
         item { Text("Settings", Modifier.padding(start = 16.dp, top = 16.dp), style = MaterialTheme.typography.headlineMedium) }
@@ -283,9 +284,11 @@ private fun MainSettings(store: Store, host: Host, open: (SettingsPage) -> Unit)
 
         item { SectionTitle("About") }
         item { Image(androidx.compose.ui.res.painterResource(io.github.singularity098.evolve.R.drawable.evolve_logo), null, Modifier.padding(vertical = 8.dp).size(72.dp)) }
+        item { TextButton(onClick = { about = true }, Modifier.padding(horizontal = 4.dp)) { Text("About Evolve") } }
         item { Hint("Evolve: weights, walks, runs, hikes, rides, intervals, meditation, breathing and nerve gliding, kept on this phone. Styled after Chippy.") }
     }
 
+    if (about) AboutDialog(onDismiss = { about = false })
     if (importing) {
         AlertDialog(
             onDismissRequest = { importing = false },
