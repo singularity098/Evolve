@@ -38,6 +38,16 @@ android {
         targetSdk 35
         versionCode Integer.parseInt(System.getenv("EVOLVE_VERSION_CODE") ?: "1")
         versionName appVersion
+        // Which build this is, for About and the update check: CI's build number (APP_BUILD) and
+        // channel (APP_CHANNEL), or a local build.
+        def appBuild = System.getenv("APP_BUILD")
+        def number = System.getenv("EVOLVE_VERSION_NAME") ?: cargoVersion
+        def devSuffix = System.getenv("APP_CHANNEL") == "dev" ? " · Dev" : ""
+        def versionLine = "Version " + number + " · " + (appBuild ? "Build " + appBuild + devSuffix : "Local build")
+        buildConfigField "String", "APP_VERSION", "\"" + number + "\""
+        buildConfigField "int", "BUILD_NUMBER", (appBuild ?: "0")
+        buildConfigField "String", "CHANNEL", "\"" + (System.getenv("APP_CHANNEL") ?: "local") + "\""
+        buildConfigField "String", "VERSION_LINE", "\"" + versionLine + "\""
         ndk {
             abiFilters "arm64-v8a"
         }
@@ -63,6 +73,7 @@ android {
 
     buildFeatures {
         compose true
+        buildConfig true
     }
 
     compileOptions {

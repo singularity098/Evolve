@@ -1,8 +1,8 @@
 name: Android
 
 # Tests the engine and builds the Android APK (arm64) on every push.
-# Download it from the run's "Artifacts" section on the Actions tab; a v*
-# tag also attaches it to a GitHub release. Signed with the release key
+# Download it from the run's "Artifacts" section on the Actions tab. A passing main
+# also replaces the rolling "dev" pre-release, and a v* tag becomes a release. Signed with the release key
 # kept in the repository's secrets (ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD,
 # ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD), so each APK installs over the last.
 on:
@@ -12,9 +12,13 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 env:
+  # Which build this is (About and the update check): this workflow's run number (never rename the
+  # file: that restarts the count), release for a v* tag, else dev.
+  APP_BUILD: ${{ github.run_number }}
+  APP_CHANNEL: ${{ github.ref_type == 'tag' && 'release' || 'dev' }}
   NDK_VERSION: 27.2.12479018
 
 jobs:
@@ -92,8 +96,29 @@ jobs:
           if-no-files-found: error
           compression-level: 0
 
-      - name: Release
-        if: github.ref_type == 'tag'
-        uses: softprops/action-gh-release@v2
+  # It only publishes what was built above (.github/scripts/publish-release.sh).
+  publish:
+    needs: apk
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    concurrency:
+      group: publish-${{ github.ref }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
         with:
-          files: dist/${{ env.APK }}
+          path: artifacts
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          APP_NAME: Evolve
+        run: |
+          APP_VERSION="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
+          export APP_VERSION
+          mkdir dist
+          cp artifacts/*/*.apk dist/
+          .github/scripts/publish-release.sh "Android (arm64)=dist/*.apk"

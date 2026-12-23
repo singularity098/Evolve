@@ -282,6 +282,9 @@ private fun MainSettings(store: Store, host: Host, open: (SettingsPage) -> Unit)
             }
         }
 
+        item { SectionTitle("Updates") }
+        item { UpdateSettings() }
+
         item { TextButton(onClick = { about = true }, Modifier.padding(horizontal = 4.dp, vertical = 12.dp)) { Text("About Evolve") } }
     }
 

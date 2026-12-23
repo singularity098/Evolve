@@ -12,6 +12,17 @@ Everything stays on the phone, and can be exported and imported whole.
   <img src="docs/screenshots/weights.jpg" width="300" alt="A weights activity under way: the weigh-in reminder, set buttons and the rest timer">
 </p>
 
+## Downloads
+
+No GitHub account needed:
+
+- [Latest release](https://github.com/singularity098/evolve/releases/latest)
+- [Development build](https://github.com/singularity098/evolve/releases/tag/dev): the newest code, less tested
+
+Once a day Evolve looks whether there's a newer build and shows a notice that opens its release
+page; turn that off or pick development builds in Settings → Updates. It never downloads or installs
+anything, and sends nothing about you.
+
 ## Using it
 
 Six tabs along the bottom, and a swipe sideways moves between them (except

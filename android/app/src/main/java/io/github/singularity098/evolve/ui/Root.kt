@@ -149,27 +149,30 @@ fun EvolveRoot(store: Store, host: Host) {
             containerColor = MaterialTheme.colorScheme.background,
             snackbarHost = { SnackbarHost(snackbar) },
             bottomBar = {
-                NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainerLow, tonalElevation = 0.dp) {
-                    Tab.entries.forEach { t ->
-                        val enabled = t != Tab.Workout || hasSession
-                        NavigationBarItem(
-                            selected = tab == t,
-                            enabled = enabled,
-                            onClick = { tab = t },
-                            icon = {
-                                if (tab == t) PaintedIcon(t.icon, Modifier.size(24.dp), t.label)
-                                else Icon(t.icon, t.label, Modifier.size(24.dp))
-                            },
-                            label = {
-                                Text(t.label, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            },
-                            colors = NavigationBarItemDefaults.colors(
-                                indicatorColor = look.paintC.copy(alpha = 0.22f),
-                                selectedTextColor = look.accent,
-                                disabledIconColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f),
-                                disabledTextColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f),
-                            ),
-                        )
+                Column {
+                    UpdateNotice()
+                    NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainerLow, tonalElevation = 0.dp) {
+                        Tab.entries.forEach { t ->
+                            val enabled = t != Tab.Workout || hasSession
+                            NavigationBarItem(
+                                selected = tab == t,
+                                enabled = enabled,
+                                onClick = { tab = t },
+                                icon = {
+                                    if (tab == t) PaintedIcon(t.icon, Modifier.size(24.dp), t.label)
+                                    else Icon(t.icon, t.label, Modifier.size(24.dp))
+                                },
+                                label = {
+                                    Text(t.label, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                },
+                                colors = NavigationBarItemDefaults.colors(
+                                    indicatorColor = look.paintC.copy(alpha = 0.22f),
+                                    selectedTextColor = look.accent,
+                                    disabledIconColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f),
+                                    disabledTextColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f),
+                                ),
+                            )
+                        }
                     }
                 }
             },

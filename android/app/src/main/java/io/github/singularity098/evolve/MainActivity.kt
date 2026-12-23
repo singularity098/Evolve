@@ -18,6 +18,7 @@ import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.singularity098.evolve.ui.EvolveRoot
 import io.github.singularity098.evolve.ui.Host
+import io.github.singularity098.evolve.ui.UpdateCheck
 
 /**
  * Evolve's one activity: the Compose UI over the engine (which lives in
@@ -95,6 +96,7 @@ class MainActivity : ComponentActivity(), Host {
 
     override fun onResume() {
         super.onResume()
+        UpdateCheck.checkIfDue(this)
         // A workout under way has its service (and GPS): it may not have
         // been allowed to start while the app was in the background.
         if (store.session.value != null) WorkoutService.start(this)
