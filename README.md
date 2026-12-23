@@ -223,8 +223,10 @@ The APK lands in `android/app/build/outputs/apk/<type>/`. Every push
 to GitHub runs the engine's tests and builds the APK
 (`Evolve-<version>-android-arm64.apk`): download it from the run's
 *Artifacts* on the Actions tab. A `v*` tag also attaches it to a GitHub
-release. Every build is signed with the same (public) key in
-`android/app/evolve-ci.keystore`, so each one installs over the last.
+release. CI signs every build with the release key kept in the repository's
+secrets, so each one installs over the last. (Builds made before 23 December
+2026 used another key: export your data, uninstall, and install anew once.)
+A build by hand is signed with the debug key.
 
 ## Licence
 

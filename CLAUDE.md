@@ -24,6 +24,12 @@ In anything the user sees, say **activity**, not "workout" (breathing and medita
 workouts). Code identifiers, the engine's types and the JSON fields keep `workout`: renaming
 them would break the export format.
 
+## Android signing
+
+The APK is signed with the release key from the repository secrets (`ANDROID_KEYSTORE_BASE64`,
+`ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`), decoded by the
+workflow; never commit a keystore (owner, 2026-12-23: a key used to be committed).
+
 ## Lunar Magma, About and the licence
 
 - Lunar Magma is the name the owner publishes this software under (owner, 2026-12-21). Settings → About Evolve shows its logo, drawn as paths in the theme's colours (`ui/LunarMagma.kt`, with the dialog); the README uses `docs/lunar-magma/`. Everything about the app (version, credits, paths, disclaimers) is in the dialog: Settings has only the button, no About section around it (owner, 2026-12-21).
