@@ -1027,6 +1027,9 @@ private fun NerveScreen(store: Store, session: Session, onFinish: () -> Unit) {
                                     Text(m, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
                                 }
                             }
+                            if (it.note.isNotEmpty()) {
+                                Text(it.note, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
                         }
                         listOf(true to g.leftSets, false to g.rightSets).forEach { (left, sets) ->
                             Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {

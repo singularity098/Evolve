@@ -170,13 +170,13 @@ on a GPS activity's map, which takes the drag for itself):
   tenths of a second, 2.5 s a breath by default), and the Graphs tab tracks
   your longest hold.
 * **Nerve gliding.** Gentle nerve flossing: the median, ulnar, radial and
-  sciatic glides, each a *slider* (the nerve is drawn one way at one end as
-  it's given slack at the other, so it slides without being stretched). Each
-  glide has a moving figure showing it (a body of glass with the nerve lit
-  inside, sliding as it does), where to start and what to do, and set
-  buttons for the left and right sides: two sets of eight slow reps a side
-  to begin with, a conservative dose. The glides, sets and reps are
-  settings.
+  sciatic glides. All but the ulnar are *sliders* (the nerve is drawn one
+  way at one end as it's given slack at the other, so it slides without
+  being stretched); the ulnar one follows an NHS leaflet, and gives its
+  speed and limits. Each glide has a moving figure showing it (a body of glass with
+  the nerve lit inside, sliding as it does), where to start and what to do,
+  and set buttons for the left and right sides: two sets of eight slow reps
+  a side to begin with. The glides, sets and reps are settings.
 
 The screen can be kept on during activities (a setting, and the sun button
 in each activity changes it just for that one). An activity carries on in the

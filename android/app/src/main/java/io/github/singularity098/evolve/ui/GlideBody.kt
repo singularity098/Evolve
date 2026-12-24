@@ -1,6 +1,7 @@
 package io.github.singularity098.evolve.ui
 
 import kotlin.math.PI
+import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.sin
@@ -87,7 +88,7 @@ internal fun glideCamera(id: String, t: Float, back: Float = 1f): GlideCamera {
         GlideCamera(Vec(x, y, z), half * back, rad(yaw + sway), rad(pitch))
     return when (id) {
         "median" -> see(14f, 4f, 42f, 28f, 39f, 0f)
-        "ulnar" -> see(16f, 3f, 38f, 11f, 45f, 0f)
+        "ulnar" -> see(14f, 3f, 50f, 27f, 47f, 0f)
         "radial" -> see(42f, 5f, 57f, 4f, 24f, 0f)
         else -> see(-70f, 6f, 66f, 0f, 15f, 24f)
     }
@@ -186,10 +187,10 @@ internal fun glideBody(id: String, t: Float): GlideBody {
     b.rod(0, Vec(-3.8f, 12f, 0.2f), Vec(3.8f, 12f, 0.2f), 8.3f, 8.3f, body, 8f)
     b.rod(0, Vec(-6.6f, 1f, -0.6f), Vec(6.6f, 1f, -0.6f), 9.6f, 9.6f, body, 5f)
 
-    // The head: tilting towards (+) or away from the arm that glides, or nodding. The neck takes half.
+    // The head: tilting towards (+) or away from the arm that glides, or nodding, or (the ulnar glide)
+    // upright. The neck takes half.
     val tilt = when (id) {
         "median" -> lerp(-20f, 24f, headReach)
-        "ulnar" -> lerp(0f, 24f, headReach)
         "radial" -> lerp(-16f, 24f, headReach)
         else -> 0f
     }
@@ -249,18 +250,26 @@ internal fun glideBody(id: String, t: Float): GlideBody {
                 curl = lerp(0.25f, 0.32f, wristReach)
             }
             else -> {
-                // The fingertips on the chin → the "OK" at the eye, the fingers still along the jaw.
-                val d = mix(Vec(-0.95f, 0.3f, 0.06f), Vec(-0.8f, -0.6f, 0.04f), wristReach).unit()
+                // As in the NHS leaflet's photos (see glides.rs): the arm straight out to the side, palm up → the
+                // elbow folds over the top and the wrist turns, until the "OK" is round the eye and the other
+                // fingers point down the cheek.
+                val d = Vec(-0.62f, -0.78f, 0.04f).unit()
                 val facing = Vec(0.12f, 0f, -1f)
                 val n = (facing - d * (facing dot d)).unit()
-                val s = n cross d
-                fun from(p: Vec, x: Float, y: Float, z: Float) = p + d * x + s * y + n * z
-                val low = from(Vec(0.5f, 1.8f, 10.6f), -18.5f, 1.5f, -1f)
-                val high = from(Vec(3.6f, 9.4f, 10.4f), -8.6f, -5.4f, -2.4f)
-                wrist = head(mix(low, high, wristReach))
-                elbow = joint(shoulder, wrist, 28f, 25f, mix(Vec(1f, -0.75f, 0.1f), Vec(1f, 0.55f, 0.05f), reach))
-                fingers = turn(d, 1f)
-                palm = turn(n, 1f)
+                val eye = Vec(3.6f, 9.4f, 10.4f)
+                val atFace = head(eye - d * 8.6f - (n cross d) * 5.4f - n * 2.4f)
+                val bent = joint(shoulder, atFace, 28f, 25f, Vec(1f, 0.55f, 0.05f))
+                val upper = (bent - shoulder).unit()
+                val fore = (atFace - bent).unit()
+                // Each part swings up and over: its angle as the eye sees it (90 is up), and how far it leans out.
+                fun angle(v: Vec) = atan2(v.y, v.x).let { if (it < -0.6f) it + 2 * PI.toFloat() else it }
+                fun swung(angle: Float, z: Float) = sqrt(max(0f, 1 - z * z)).let { Vec(cos(angle) * it, sin(angle) * it, z) }
+                val midway = sin(PI.toFloat() * reach)
+                elbow = shoulder + swung(lerp(rad(-9f), angle(upper), reach), lerp(0.05f, upper.z, reach)) * 28f
+                wrist = elbow + swung(lerp(rad(-5f), angle(fore), reach), lerp(0.06f, fore.z, reach) + 0.3f * midway) * 25f
+                val across = lerp(rad(-7f), angle(d), wristReach)
+                fingers = swung(across, lerp(0.04f, d.z, wristReach) + 0.22f * sin(PI.toFloat() * wristReach))
+                palm = mix(Vec(-sin(across), cos(across), 0f), n, ease((wristReach - 0.25f) / 0.75f)).unit()
                 curl = 0.22f
             }
         }
@@ -336,8 +345,8 @@ private fun armNerve(id: String, shoulder: Vec, elbow: Vec, wrist: Vec, hand: Ha
         }
         "ulnar" -> listOf(
             up(0.12f, 0f, -2f, 1f), up(0.6f, 1f, -1.6f, 0f),
-            // Round the back of the elbow: the "funny bone".
-            elbow + (upper - fore).unit() * 2.4f,
+            // Round the back of the elbow, the "funny bone"; under it when the arm is straight.
+            elbow + (upper.unit() - fore.unit() + Vec(0f, -0.35f, -0.1f)).unit() * 2.4f,
             elbow + fore * 0.4f + upper.unit() * 1.6f, wrist + upper.unit() * 0.8f, hand.at(6f, -2.8f, 0f), hand.tips[0],
         )
         else -> listOf(

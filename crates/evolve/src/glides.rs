@@ -1,8 +1,12 @@
 //! Nerve gliding (nerve flossing): the glides Evolve knows, with brief
-//! instructions. Each is a *slider*: as the nerve is drawn one way at one
-//! end it's given slack at the other, so it slides without being stretched.
-//! That makes them the gentlest kind, a safe place to start. The app draws
-//! each one by its id.
+//! instructions. The median, radial and sciatic ones are *sliders*: as the
+//! nerve is drawn one way at one end it's given slack at the other, so it
+//! slides without being stretched. That makes them the gentlest kind, a safe
+//! place to start. The ulnar one follows an NHS leaflet instead (owner,
+//! 2026-12-24), its steps and photos, with its dose in the note: "What is an
+//! Ulnar Nerve Entrapment?", Calderdale and Huddersfield NHS Foundation
+//! Trust, csph0114 v3. The head stays upright in it. The app draws each one
+//! by its id.
 
 use serde::{Deserialize, Serialize};
 
@@ -17,6 +21,8 @@ pub struct GlideInfo {
     pub start: String,
     /// The movement, done slowly, then back to the start: one rep.
     pub moves: Vec<String>,
+    /// What's different about this one: its speed, how much of it, when not to. Often empty.
+    pub note: String,
 }
 
 /// Said with every glide: how hard is hard enough.
@@ -24,13 +30,14 @@ pub const GLIDE_CAUTION: &str = "Slow and easy, about two seconds each way. A mi
 never pain, and no tingling or numbness that lingers. If symptoms come on, stop and do fewer next time. \
 Check with a doctor or physio first if you have a recent injury, surgery or worsening symptoms.";
 
-fn glide(id: &str, name: &str, area: &str, start: &str, moves: &[&str]) -> GlideInfo {
+fn glide(id: &str, name: &str, area: &str, start: &str, moves: &[&str], note: &str) -> GlideInfo {
     GlideInfo {
         id: id.into(),
         name: name.into(),
         area: area.into(),
         start: start.into(),
         moves: moves.iter().map(|m| m.to_string()).collect(),
+        note: note.into(),
     }
 }
 
@@ -47,19 +54,22 @@ pub fn catalogue() -> Vec<GlideInfo> {
                 "while tilting your head towards that arm (ear to shoulder).",
                 "Then bend the elbow and let the wrist come back to neutral as the head tilts away.",
             ],
+            "",
         ),
         glide(
             "ulnar",
             "Ulnar nerve glide",
             "Inside of the elbow, little and ring fingers",
-            "Stand or sit tall. Make an \"OK\" sign with the thumb and first finger and rest the other, \
-             outstretched fingers on your chin, elbow out to the side. Head upright.",
+            "Stand tall, the arm straight out to the side at shoulder height, palm up. Make an \"OK\" sign: \
+             a circle with the thumb and first finger. Head upright, and it stays so.",
             &[
-                "Raise the \"OK\" up to your eye like a mask, the other fingers staying along the jaw, \
-                 the elbow lifting out to the side,",
-                "while tilting your head towards that hand (ear to shoulder).",
-                "Then lower the hand back to the chin as the head comes back upright.",
+                "Keeping the \"OK\", bend the elbow and bring the hand to your face, turning the wrist,",
+                "so the circle goes round your eye like glasses, if you can, \
+                 the other fingers pointing down along your cheek.",
+                "Then straighten the elbow again, the arm back out to the side, still in an \"OK\".",
             ],
+            "This one goes at a medium speed, for 30 seconds at most, three times a day. Not first thing in the \
+             morning or just before bed: it may bring your symptoms on for a while. (From an NHS leaflet.)",
         ),
         glide(
             "radial",
@@ -73,6 +83,7 @@ pub fn catalogue() -> Vec<GlideInfo> {
                 "while tilting your head towards that arm.",
                 "Then relax the wrist and turn the palm back as the head tilts away.",
             ],
+            "",
         ),
         glide(
             "sciatic",
@@ -85,6 +96,7 @@ pub fn catalogue() -> Vec<GlideInfo> {
                 "while lifting your chin to look up at the ceiling.",
                 "Then bend the knee back down and point the toes away, as you bring the chin down towards the chest.",
             ],
+            "",
         ),
     ]
 }
