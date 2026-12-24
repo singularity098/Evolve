@@ -40,6 +40,9 @@ data class Look(
     fun paint(start: Offset = Offset.Zero, end: Offset = Offset.Infinite): Brush =
         Brush.linearGradient(0f to paintA, 0.55f to paintB, 1f to paintC, start = start, end = end)
 
+    /** The paint's colour at [s], 0 to 1 along it. */
+    fun paintAt(s: Float): Color = if (s < 0.55f) lerp(paintA, paintB, s / 0.55f) else lerp(paintB, paintC, (s - 0.55f) / 0.45f)
+
     val paintHorizontal: Brush
         get() = Brush.horizontalGradient(0f to paintA, 0.55f to paintB, 1f to paintC)
 }

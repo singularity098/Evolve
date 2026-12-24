@@ -7,7 +7,6 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.heightIn
@@ -32,6 +31,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
@@ -46,7 +48,6 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.ProgressIndicatorDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -67,18 +68,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -86,12 +81,6 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.singularity098.evolve.Store
 import io.github.singularity098.evolve.core.BreathPhase
-import io.github.singularity098.evolve.core.BreathSession
-import kotlin.math.PI
-import kotlin.math.cos
-import kotlin.math.floor
-import kotlin.math.sin
-import io.github.singularity098.evolve.core.Contrast
 import io.github.singularity098.evolve.core.FlatStep
 import io.github.singularity098.evolve.core.Session
 import io.github.singularity098.evolve.core.TimerMode
@@ -216,7 +205,7 @@ private fun LiftingScreen(store: Store, session: Session, onFinish: () -> Unit) 
                 val current = ei == l.current.toInt()
                 // Every set done: the exercise is marked off, its card darker and everything on it
                 // faded out like a disabled control, until a set is added (or one undone).
-                val finished = e.sets.isNotEmpty() && e.sets.all { it.done }
+                val finished = rememberSettled(e.sets.isNotEmpty() && e.sets.all { it.done })
                 // A finished exercise folds down to a thin row; a tap opens it again (to undo a set).
                 var opened by remember { mutableStateOf(false) }
                 LaunchedEffect(finished) { if (!finished) opened = false }
@@ -305,33 +294,20 @@ private fun LiftingScreen(store: Store, session: Session, onFinish: () -> Unit) 
                             val circle = ((maxWidth - gap * 5) / 6).coerceAtMost(52.dp)
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(gap), verticalArrangement = Arrangement.spacedBy(gap)) {
                                 e.sets.forEachIndexed { si, set ->
-                                    val next = !set.done && e.sets.take(si).all { it.done }
-                                    val greys = setGreys(next)
-                                    Box(
-                                        Modifier
-                                            .size(circle)
-                                            .clip(CircleShape)
-                                            .drawBehind { setRing(set.done, next, look, greys) }
-                                            .combinedClickable(
-                                                onClick = {
-                                                    val t = System.currentTimeMillis()
-                                                    store.live {
-                                                        if (set.done) undoSet(ei.toUInt(), si.toUInt())
-                                                        else completeSet(ei.toUInt(), si.toUInt(), set.targetReps, t)
-                                                    }
-                                                },
-                                                onLongClick = { editSet = ei to si },
-                                            ),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        Text(
-                                            "${if (set.done) set.reps else set.targetReps}",
-                                            style = MaterialTheme.typography.titleLarge,
-                                            fontWeight = FontWeight.Normal,
-                                            textAlign = TextAlign.Center,
-                                            color = if (set.done) EvolveBackground else greys.number,
-                                        )
-                                    }
+                                    SetButton(
+                                        if (set.done) set.reps else set.targetReps,
+                                        done = set.done,
+                                        next = !set.done && e.sets.take(si).all { it.done },
+                                        size = circle,
+                                        onClick = {
+                                            val t = System.currentTimeMillis()
+                                            store.live {
+                                                if (set.done) undoSet(ei.toUInt(), si.toUInt())
+                                                else completeSet(ei.toUInt(), si.toUInt(), set.targetReps, t)
+                                            }
+                                        },
+                                        onLongClick = { editSet = ei to si },
+                                    )
                                 }
                                 Box(
                                     Modifier
@@ -368,7 +344,15 @@ private fun LiftingScreen(store: Store, session: Session, onFinish: () -> Unit) 
         // counting up how far past the rest you've gone, until the next set or Done.
         val until = l.restUntilMs
         if (until != null) {
-            RestPanel(store, until - now, l.restTotalSecs.toLong() * 1000, Modifier.align(Alignment.BottomCenter))
+            // What comes after it: the current exercise's next set, or an exercise not started yet.
+            val e = l.exercises.getOrNull(l.current.toInt())
+            val si = e?.sets?.indexOfFirst { !it.done } ?: -1
+            val next = when {
+                e == null || si < 0 -> null
+                si == 0 -> e.name
+                else -> e.sets[si].let { "Set ${si + 1}: ${it.targetReps}" + if (it.weightKg > 0) " × ${weight(it.weightKg, s)}" else " reps" }
+            }
+            RestPanel(store, until, now, l.restTotalSecs.toLong() * 1000, next, Modifier.align(Alignment.BottomCenter))
         }
         }
     }
@@ -396,40 +380,6 @@ private fun LiftingScreen(store: Store, session: Session, onFinish: () -> Unit) 
     if (weighIn) BodyWeightDialog(store, onClose = { weighIn = false })
     if (adding) {
         ExercisePicker(store, onPick = { id -> store.live { addSessionExercise(id) } }, onClose = { adding = false })
-    }
-}
-
-/**
- * How a set still to do is drawn: its ring, its number and (the next set only) a wash
- * inside. Greys only, no theme colour until it's done; brighter at higher contrast.
- */
-private data class SetGreys(val ring: Color, val number: Color, val wash: Color)
-
-@Composable
-private fun setGreys(next: Boolean): SetGreys {
-    // ring, number, wash: the next set a little brighter, with a faint fill.
-    val (r, n, w) = when (LocalContrast.current) {
-        Contrast.STANDARD -> if (next) Triple(0.55f, 0.85f, 0.07f) else Triple(0.22f, 0.42f, 0f)
-        Contrast.HIGH -> if (next) Triple(0.75f, 0.95f, 0.10f) else Triple(0.40f, 0.60f, 0f)
-        Contrast.MAXIMUM -> if (next) Triple(0.90f, 1f, 0.14f) else Triple(0.60f, 0.78f, 0f)
-    }
-    return SetGreys(Color.White.copy(alpha = r), Color.White.copy(alpha = n), Color.White.copy(alpha = w))
-}
-
-/**
- * A set's button: a thin, light grey ring while it's to do (the next set's a little
- * brighter, with a soft wash inside), and a disc filled with the theme's paint once it's
- * done. Sizes are in dp on a 48 dp button, scaled with it.
- */
-private fun DrawScope.setRing(done: Boolean, next: Boolean, look: Look, greys: SetGreys) {
-    val r = size.minDimension / 2
-    val u = r / 24f
-    if (done) {
-        drawCircle(look.paint(), radius = r)
-    } else {
-        if (next) drawCircle(greys.wash, radius = r)
-        val w = (if (next) 1.2f else 1f) * u
-        drawCircle(greys.ring, radius = r - w / 2, style = Stroke(w))
     }
 }
 
@@ -469,36 +419,52 @@ private fun WeighInRow(todays: String?, onClick: () -> Unit) {
 }
 
 /** What the lifting list keeps free at its end for the rest panel. */
-private val REST_ROOM = 190.dp
+private val REST_ROOM = 220.dp
 
+/** The rest between sets: a dial, the set that comes after it ([next]), and what can be done about it. */
 @Composable
-private fun RestPanel(store: Store, leftMs: Long, totalMs: Long, modifier: Modifier = Modifier) {
+private fun RestPanel(store: Store, untilMs: Long, now: Long, totalMs: Long, next: String?, modifier: Modifier = Modifier) {
     val look = LocalLook.current
+    val leftMs = untilMs - now
     val over = leftMs <= 0
     // A soft amber rather than the error red: running over rest is a nudge, not a fault.
-    val tint = if (over) Color(0xFFF2B35E) else look.accent
+    val amber = Color(0xFFF2B35E)
+    val frame = rememberFrameNow()
+    val adjust = { secs: Int -> store.live { adjustRest(secs, System.currentTimeMillis()) } }
     Panel(modifier.fillMaxWidth().padding(12.dp)) {
-        Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(if (over) "OVER" else "REST", style = MaterialTheme.typography.labelLarge, letterSpacing = 2.sp, color = tint)
+        Row(Modifier.padding(start = 12.dp, end = 16.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            RestDial(
+                left = { (untilMs - frame.value).toFloat() / totalMs.coerceAtLeast(1) },
+                over = over, overTint = amber, clock = { frame.value }, modifier = Modifier.size(118.dp),
+            ) {
+                val time = if (over) "+" + stopwatch(-leftMs) else countdown(leftMs)
+                // Sized for the dial, not by the phone's font size: it can't grow past the ring.
+                val fits = if (time.length > 5) 24.dp else 31.dp
                 Text(
-                    if (over) "+" + stopwatch(-leftMs) else countdown(leftMs),
-                    Modifier.padding(start = 12.dp).weight(1f),
+                    time,
                     style = MaterialTheme.typography.headlineLarge,
-                    color = if (over) tint else Color.Unspecified,
+                    fontSize = with(LocalDensity.current) { fits.toSp() },
+                    color = if (over) amber else Color.Unspecified,
+                    maxLines = 1,
                 )
-                Button(onClick = { store.live { adjustRest(0, System.currentTimeMillis()) } }) { Text(if (over) "Done" else "Skip") }
             }
-            LinearProgressIndicator(
-                progress = { if (over) 1f else (leftMs.toFloat() / totalMs.toFloat().coerceAtLeast(1f)).coerceIn(0f, 1f) },
-                modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp).height(6.dp).clip(CircleShape),
-                color = if (over) tint else ProgressIndicatorDefaults.linearColor,
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (!over) {
-                    OutlinedButton(onClick = { store.live { adjustRest(-15, System.currentTimeMillis()) } }, Modifier.weight(1f)) { Text("−15 s") }
+            Column(Modifier.padding(start = 14.dp).weight(1f)) {
+                Text(
+                    if (over) "Ready when you are" else "Rest",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = if (over) amber else look.accent,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (next != null) {
+                    Text(next, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
-                OutlinedButton(onClick = { store.live { adjustRest(30, System.currentTimeMillis()) } }, Modifier.weight(1f)) { Text("+30 s") }
+                Button(onClick = { adjust(0) }, Modifier.fillMaxWidth()) { Text(if (over) "Done" else "Skip") }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val tight = PaddingValues(horizontal = 4.dp)
+                    if (!over) OutlinedButton(onClick = { adjust(-15) }, Modifier.weight(1f), contentPadding = tight) { Text("−15 s", maxLines = 1) }
+                    OutlinedButton(onClick = { adjust(30) }, Modifier.weight(1f), contentPadding = tight) { Text("+30 s", maxLines = 1) }
+                }
             }
         }
     }
@@ -746,7 +712,7 @@ private fun TimerScreen(store: Store, session: Session, onFinish: () -> Unit) {
     val t = session.timer ?: return
     val st = remember(now, session) { store.engine.timerStatus(now) } ?: return
     val steps = remember(t.program) { t.program?.let { flattenProgram(it) } ?: emptyList() }
-    // The text above ticks ten times a second; the ring and the timeline move every frame,
+    // The text above ticks ten times a second; the ring moves every frame,
     // carried on from the last status by the session's own clock (which knows about pauses).
     val running = session.pausedAtMs == null && !st.finished && t.mode != TimerMode.STOPWATCH
     val frame = rememberFrameNow(running)
@@ -757,50 +723,54 @@ private fun TimerScreen(store: Store, session: Session, onFinish: () -> Unit) {
         BoxWithConstraints(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
             val side = minOf(maxWidth, maxHeight) * 0.85f
             val color = if (t.mode == TimerMode.PROGRAM) intensityColor(st.intensity) else null
-            Ring(
-                {
-                    when {
-                        t.mode == TimerMode.STOPWATCH -> 1f
-                        st.finished -> 0f
-                        else -> (st.stepRemainingMs - since()).toFloat() / st.stepTotalMs.coerceAtLeast(1)
-                    }
-                },
-                Modifier.size(side),
-                color,
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            val left = {
+                when {
+                    t.mode == TimerMode.STOPWATCH -> 1f
+                    st.finished -> 0f
+                    else -> (st.stepRemainingMs - since()).toFloat() / st.stepTotalMs.coerceAtLeast(1)
+                }
+            }
+            val words: @Composable () -> Unit = {
+                // Kept inside the ring, whatever it has to say.
+                Column(Modifier.widthIn(max = side * 0.64f), horizontalAlignment = Alignment.CenterHorizontally) {
                     when {
                         st.finished -> {
                             Text("Done", style = MaterialTheme.typography.displayMedium)
-                            Text("Great work: save it with Finish", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("Great work: save it with Finish", color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
                         }
                         t.mode == TimerMode.STOPWATCH -> {
                             Text("FREE RIDE", style = MaterialTheme.typography.labelLarge, letterSpacing = 2.sp)
                             Text(stopwatch(st.elapsedMs), style = MaterialTheme.typography.displayLarge)
                         }
                         else -> {
+                            val program = t.mode == TimerMode.PROGRAM
                             Text(
-                                st.label.uppercase(),
+                                if (program) st.label else st.label.uppercase(),
                                 style = MaterialTheme.typography.titleLarge,
-                                letterSpacing = 2.sp,
+                                letterSpacing = if (program) 0.sp else 2.sp,
                                 color = color ?: LocalLook.current.accent,
+                                textAlign = TextAlign.Center,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
                             )
-                            Text(countdown(st.stepRemainingMs), style = MaterialTheme.typography.displayLarge, fontSize = 72.sp)
-                            if (t.mode == TimerMode.PROGRAM && st.reps > 1u) {
+                            Text(
+                                countdown(st.stepRemainingMs),
+                                style = MaterialTheme.typography.displayLarge,
+                                fontSize = if (program) 64.sp else 72.sp,
+                                maxLines = 1,
+                            )
+                            if (program && st.reps > 1u) {
                                 Text("Round ${st.rep} of ${st.reps}", color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     }
                 }
             }
+            // A program is drawn whole round its ring; a countdown or a free ride has a plain one.
+            if (steps.isNotEmpty()) ProgramRing(steps, st.index.toInt(), left, st.finished, Modifier.size(side), words)
+            else Ring(left, Modifier.size(side), color, words)
         }
         if (steps.isNotEmpty()) {
-            ProgramTimeline(
-                steps,
-                st.index.toInt(),
-                { st.totalMs - st.totalRemainingMs + if (st.finished) 0 else since() },
-                Modifier.fillMaxWidth().padding(horizontal = 20.dp),
-            )
             Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp)) {
                 Text(
                     if (st.finished) "All ${st.count} intervals done" else "Interval ${st.index + 1u} of ${st.count}",
@@ -825,61 +795,6 @@ private fun TimerScreen(store: Store, session: Session, onFinish: () -> Unit) {
             )
         }
         Spacer(Modifier.height(12.dp))
-    }
-}
-
-/**
- * The whole program as one bar, each interval's length to scale in its intensity's colour:
- * the ones done faded, a marker where you are now. [elapsedMs] is read while drawing.
- */
-@Composable
-private fun ProgramTimeline(steps: List<FlatStep>, index: Int, elapsedMs: () -> Long, modifier: Modifier = Modifier) {
-    val marker = MaterialTheme.colorScheme.onSurface
-    val totalMs = remember(steps) { steps.sumOf { it.secs.toLong() * 1000 }.coerceAtLeast(1) }
-    Canvas(modifier.height(24.dp)) {
-        val barH = 10.dp.toPx()
-        val top = (size.height - barH) / 2
-        // Gaps between intervals, narrowing when there are many so the colour still shows.
-        val gap = minOf(3.dp.toPx(), size.width / steps.size * 0.25f)
-        val usable = size.width - gap * (steps.size - 1)
-        var x = 0f
-        steps.forEachIndexed { i, step ->
-            val w = usable * (step.secs.toLong() * 1000f / totalMs)
-            val alpha = when {
-                i < index -> 0.25f
-                i == index -> 1f
-                else -> 0.6f
-            }
-            drawRoundRect(
-                intensityColor(step.intensity).copy(alpha = alpha),
-                Offset(x, top),
-                Size(w.coerceAtLeast(1f), barH),
-                CornerRadius(barH / 2),
-            )
-            x += w + gap
-        }
-        // Where you are: the share of time gone, laid on the bar with its gaps.
-        var at = 0L
-        var px = size.width
-        val now = elapsedMs()
-        x = 0f
-        for (step in steps) {
-            val len = step.secs.toLong() * 1000
-            val w = usable * (len.toFloat() / totalMs)
-            if (now < at + len) {
-                px = x + w * ((now - at).toFloat() / len.coerceAtLeast(1))
-                break
-            }
-            at += len
-            x += w + gap
-        }
-        val mw = 4.dp.toPx()
-        drawRoundRect(
-            marker,
-            Offset((px - mw / 2).coerceIn(0f, size.width - mw), 0f),
-            Size(mw, size.height),
-            CornerRadius(mw / 2),
-        )
     }
 }
 
@@ -935,9 +850,10 @@ private fun MeditationScreen(store: Store, session: Session, onFinish: () -> Uni
         WorkoutBar(store, session, now, onFinish)
         BoxWithConstraints(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
             val side = minOf(maxWidth, maxHeight) * 0.8f
-            Ring(if (done) 1f else (target - el).toFloat() / target.coerceAtLeast(1), Modifier.size(side)) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    PaintedIcon(EvolveIcons.Lotus, Modifier.size(48.dp))
+            val frame = rememberFrameNow(running = session.pausedAtMs == null && !done)
+            QuietRing({ elapsedMs(session, frame.value).toFloat() / target.coerceAtLeast(1) }, done, Modifier.size(side)) {
+                // The lotus is above: the words sit just below the middle.
+                Column(Modifier.padding(top = side * 0.26f), horizontalAlignment = Alignment.CenterHorizontally) {
                     if (done) {
                         Text("Complete", style = MaterialTheme.typography.displaySmall)
                         Text("+" + stopwatch(el - target), color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -958,83 +874,6 @@ private fun MeditationScreen(store: Store, session: Session, onFinish: () -> Uni
 
 // ---------------------------------------------------------------- breathing
 
-/**
- * A round glass that fills on the in-breath and drains on the out-breath, with a moving
- * surface and a few rising bubbles. It reads the frame clock only while drawing, so it
- * redraws at the screen's own rate without recomposing, and it reuses its paths each frame.
- */
-@Composable
-private fun BreathVessel(b: BreathSession, look: Look, modifier: Modifier) {
-    val frameNow by rememberFrameNow()
-    val waves = remember { List(3) { Path() } }
-    val glass = remember { Path() }
-    val highlight = Color.White.copy(alpha = 0.18f)
-    Canvas(modifier) {
-        val elMs = (frameNow - b.phaseStartedMs).coerceAtLeast(0L)
-        val t = elMs / 1000f
-        val paceMs = (b.paceSecs * 1000).toLong()
-        val k = if (paceMs > 0) {
-            val p = (elMs % paceMs).toFloat() / paceMs
-            0.5f - 0.5f * cos(2f * PI.toFloat() * p)
-        } else 0.55f
-        val w = size.width
-        val r = size.minDimension / 2f
-        val c = center
-        val bottom = c.y + r
-        val level = bottom - (0.08f + 0.84f * k) * 2f * r
-
-        glass.reset()
-        glass.addOval(androidx.compose.ui.geometry.Rect(c, r))
-        drawCircle(Color.White.copy(alpha = 0.03f), r, c)
-        clipPath(glass) {
-            val step = 6.dp.toPx()
-            for (layer in 0 until 3) {
-                val amp = size.minDimension * (0.0175f - layer * 0.0035f)
-                val phase = t * (0.9f + layer * 0.35f) + layer * 2f
-                val freq = 2f * PI.toFloat() * (1.3f + layer * 0.4f) / w
-                val y0 = level + layer * size.minDimension * 0.014f
-                val path = waves[layer]
-                path.reset()
-                path.moveTo(0f, size.height)
-                var x = 0f
-                while (x <= w + step) {
-                    path.lineTo(x, y0 + sin(x * freq + phase) * amp)
-                    x += step
-                }
-                path.lineTo(w, size.height)
-                path.close()
-                drawPath(
-                    path,
-                    Brush.verticalGradient(
-                        0f to (if (layer == 0) look.paintA else look.paintB).copy(alpha = 0.42f - layer * 0.1f),
-                        1f to look.paintC.copy(alpha = 0.38f),
-                        startY = level - amp,
-                        endY = bottom,
-                    ),
-                )
-            }
-            for (i in 0 until 10) {
-                val f = (t * (0.05f + seeded(i) * 0.06f) + seeded(i + 9)) % 1f
-                val y = bottom - f * (bottom - level)
-                val x = c.x + (seeded(i + 3) * 2f - 1f) * r * 0.7f + sin(t + i) * r * 0.025f
-                drawCircle(look.text.copy(alpha = 0.3f * (1f - f)), size.minDimension * (0.004f + seeded(i + 5) * 0.006f), Offset(x, y))
-            }
-        }
-        drawCircle(look.paintA.copy(alpha = 0.45f), r, c, style = Stroke(1.5.dp.toPx()))
-        drawArc(
-            highlight, startAngle = 194f, sweepAngle = 47f, useCenter = false,
-            topLeft = Offset(c.x - r * 0.9f, c.y - r * 0.9f), size = Size(r * 1.8f, r * 1.8f),
-            style = Stroke(size.minDimension * 0.009f, cap = StrokeCap.Round),
-        )
-    }
-}
-
-/** A fixed pseudo-random number in 0..1 for [i], so the bubbles keep their places. */
-private fun seeded(i: Int): Float {
-    val x = sin(i * 127.1 + 311.7) * 43758.5453
-    return (x - floor(x)).toFloat()
-}
-
 @Composable
 private fun BreathScreen(store: Store, session: Session, onFinish: () -> Unit) {
     val now by rememberNow(50)
@@ -1050,13 +889,18 @@ private fun BreathScreen(store: Store, session: Session, onFinish: () -> Unit) {
             when (st.phase) {
                 BreathPhase.BREATHING -> {
                     val p = st.breathProgress.toFloat()
-                    BreathVessel(b, look, Modifier.size(side))
+                    BreathStrata(b, look, Modifier.size(side))
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        val shadow = Shadow(MaterialTheme.colorScheme.background, blurRadius = with(LocalDensity.current) { 14.dp.toPx() })
+                        val small = MaterialTheme.typography.headlineMedium.copy(color = Color.White, shadow = shadow)
                         if (b.paceSecs > 0) {
-                            Text(if (p < 0.5f) "In" else "Out", style = MaterialTheme.typography.headlineMedium)
-                            Text("${minOf(st.breathsGuided + 1u, b.targetBreaths)} / ${b.targetBreaths}", style = MaterialTheme.typography.displayMedium)
+                            Text(if (p < 0.5f) "In" else "Out", style = small)
+                            Text(
+                                "${minOf(st.breathsGuided + 1u, b.targetBreaths)} / ${b.targetBreaths}",
+                                style = MaterialTheme.typography.displayMedium.copy(color = Color.White, shadow = shadow),
+                            )
                         } else {
-                            Text("${b.targetBreaths} deep breaths", style = MaterialTheme.typography.headlineMedium)
+                            Text("${b.targetBreaths} deep breaths", style = small)
                         }
                     }
                 }
@@ -1084,8 +928,8 @@ private fun BreathScreen(store: Store, session: Session, onFinish: () -> Unit) {
         Text(hint, Modifier.padding(horizontal = 32.dp), textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Button(
             onClick = { store.live { breathAdvance(System.currentTimeMillis()) } },
-            modifier = Modifier.fillMaxWidth().padding(24.dp).height(64.dp),
-        ) { Text(label, style = MaterialTheme.typography.titleMedium) }
+            modifier = Modifier.fillMaxWidth().padding(24.dp).heightIn(min = 64.dp),
+        ) { Text(label, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center) }
         if (b.rounds.isNotEmpty()) {
             Row(
                 Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, bottom = 16.dp),
@@ -1121,6 +965,7 @@ private fun NerveScreen(store: Store, session: Session, onFinish: () -> Unit) {
     val look = LocalLook.current
     val info = remember { glideCatalogue().associateBy { it.id } }
     val caution = remember { glideCaution() }
+    val glass = rememberGlassRenderer()
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         WorkoutBar(store, session, now, onFinish, canPause = false)
         val done = n.glides.sumOf { (it.leftSets + it.rightSets).toInt() }
@@ -1145,7 +990,7 @@ private fun NerveScreen(store: Store, session: Session, onFinish: () -> Unit) {
             }
             itemsIndexed(n.glides) { gi, g ->
                 val about = info[g.glide]
-                val finished = g.leftSets >= g.targetSets && g.rightSets >= g.targetSets
+                val finished = rememberSettled(g.leftSets >= g.targetSets && g.rightSets >= g.targetSets)
                 var opened by remember { mutableStateOf(false) }
                 LaunchedEffect(finished) { if (!finished) opened = false }
                 val folded = finished && !opened
@@ -1173,7 +1018,7 @@ private fun NerveScreen(store: Store, session: Session, onFinish: () -> Unit) {
                         about?.let {
                             Text(it.area, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        GlideFigure(g.glide, look, Modifier.fillMaxWidth().height(190.dp).padding(vertical = 8.dp))
+                        GlideFigure(g.glide, look, glass, Modifier.fillMaxWidth().padding(vertical = 8.dp).height(190.dp))
                         about?.let {
                             Text(it.start, style = MaterialTheme.typography.bodyMedium)
                             it.moves.forEachIndexed { i, m ->
@@ -1189,24 +1034,11 @@ private fun NerveScreen(store: Store, session: Session, onFinish: () -> Unit) {
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     for (si in 0 until g.targetSets.toInt()) {
                                         val isDone = si < sets.toInt()
-                                        val next = si == sets.toInt()
-                                        val greys = setGreys(next)
-                                        Box(
-                                            Modifier
-                                                .size(48.dp)
-                                                .clip(CircleShape)
-                                                .drawBehind { setRing(isDone, next, look, greys) }
-                                                // A set done undoes it (and any after it); one to do marks it (and any before it) done.
-                                                .clickable { store.live { setGlideSets(gi.toUInt(), left, if (isDone) si.toUInt() else (si + 1).toUInt()) } },
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            Text(
-                                                "${g.reps}",
-                                                style = MaterialTheme.typography.titleLarge,
-                                                fontWeight = FontWeight.Normal,
-                                                color = if (isDone) EvolveBackground else greys.number,
-                                            )
-                                        }
+                                        // A set done undoes it (and any after it); one to do marks it (and any before it) done.
+                                        SetButton(
+                                            g.reps, done = isDone, next = si == sets.toInt(), size = 48.dp,
+                                            onClick = { store.live { setGlideSets(gi.toUInt(), left, if (isDone) si.toUInt() else (si + 1).toUInt()) } },
+                                        )
                                     }
                                 }
                             }

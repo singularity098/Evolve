@@ -1,169 +1,144 @@
 package io.github.singularity098.evolve.ui
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
-import kotlin.math.PI
-import kotlin.math.cos
-import kotlin.math.sin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
 
-// Nerve glides, drawn: a figure that moves slowly from the start of a glide to its end and back,
-// as the glide is done (two seconds each way), the limb that glides painted in the theme's colours.
-// Faint ghosts mark both ends of the movement. Drawn on a 100 x 100 grid, scaled to fit.
+// Nerve glides, drawn: a person of glass who moves slowly from the start of a glide to its end and
+// back, as the glide is done (two seconds each way), with the nerve lit inside, sliding as it does.
+// The body and how it moves are in GlideBody.kt, the glass in GlideGlass.kt.
 
-/** An arm glide, seen from the front. Angles in degrees: 0 points right, 90 down. */
-private data class ArmPose(val shoulderDrop: Float, val upper: Float, val fore: Float, val hand: Float, val head: Float)
+/**
+ * The glass is soft: drawn at this share of the screen's own resolution it looks the same, for far
+ * less work. A phone that still takes longer than [SLOW_MS] over [SLOW_FRAMES] frames in a row goes
+ * down a step, no lower than the lowest.
+ */
+private const val GLASS_QUALITY = 0.66f
+private const val LOWEST_QUALITY = 0.35f
+private const val SLOW_MS = 22
+private const val SLOW_FRAMES = 20
 
-/** The seated sciatic glide, seen from the side: the shin, the foot and where the eyes look. */
-private data class LegPose(val shin: Float, val foot: Float, val gaze: Float)
+/** The width for its height the views were framed for; a narrower one sees from further away. */
+private const val FRAMED = 300f / 190f
 
-private val ArmGlides = mapOf(
-    // Elbow bent, palm up, head away → elbow straight, wrist back, head towards the arm.
-    "median" to (ArmPose(0f, 12f, -75f, -75f, -20f) to ArmPose(0f, 12f, 12f, 80f, 24f)),
-    // An "OK" sign, the other fingers resting on the chin, elbow out, head upright → the "OK" raised
-    // to the eye like a mask, the fingers still along the jaw, elbow lifted, head tilting towards it.
-    "ulnar" to (ArmPose(0f, 35f, -132f, -152f, 0f) to ArmPose(0f, -25f, -148f, -195f, 24f)),
-    // Arm by the side → turned in, wrist bent (the waiter's tip), arm a little back, head towards it.
-    "radial" to (ArmPose(0f, 78f, 78f, 78f, -16f) to ArmPose(3f, 66f, 66f, 135f, 24f)),
-)
+/** Points along the nerve, and the beads on it that show it sliding. */
+private const val NERVE_POINTS = 90
+private const val BEADS = 15
 
-// Knee bent, toes pointed, chin down → knee straight, toes pulled up, looking up.
-private val LegGlide = LegPose(90f, 55f, 40f) to LegPose(8f, -100f, -35f)
+/** A moment of a glide, ready to show: the body in glass, or null to draw it in outline. */
+private class GlideFrame(val t: Float, val glass: ImageBitmap?)
 
-private fun lerp(a: Float, b: Float, t: Float) = a + (b - a) * t
-
-private fun at(from: Offset, degrees: Float, length: Float): Offset {
-    val r = degrees * PI.toFloat() / 180f
-    return Offset(from.x + cos(r) * length, from.y + sin(r) * length)
-}
-
-/** Draws glide [id] (median, ulnar, radial, sciatic), moving. */
+/** Draws glide [id] (median, ulnar, radial, sciatic), moving, its glass by [renderer]. */
 @Composable
-fun GlideFigure(id: String, look: Look, modifier: Modifier) {
-    val frameNow by rememberFrameNow()
-    val body = look.text.copy(alpha = 0.8f)
-    Canvas(modifier) {
-        // 0 → 1 → 0 over four seconds, eased at each end like an unhurried movement.
-        val phase = (frameNow % 4000L) / 4000f
-        val t = 0.5f - 0.5f * cos(2f * PI.toFloat() * phase)
-        val u = size.minDimension / 100f
-        val origin = Offset((size.width - 100f * u) / 2f, (size.height - 100f * u) / 2f)
-        val p: (Float, Float) -> Offset = { x, y -> Offset(origin.x + x * u, origin.y + y * u) }
-        val limb = look.paint(p(30f, 10f), p(100f, 90f))
-        val arm = ArmGlides[id]
-        if (arm != null) {
-            val (a, b) = arm
-            drawArmFigure(a, p, u, look.text.copy(alpha = 0.12f), SolidGhost, ghost = true)
-            drawArmFigure(b, p, u, look.text.copy(alpha = 0.12f), SolidGhost, ghost = true)
-            val pose = ArmPose(
-                lerp(a.shoulderDrop, b.shoulderDrop, t), lerp(a.upper, b.upper, t), lerp(a.fore, b.fore, t),
-                lerp(a.hand, b.hand, t), lerp(a.head, b.head, t),
-            )
-            drawArmFigure(pose, p, u, body, limb, ghost = false, ring = id == "ulnar")
-        } else {
-            val (a, b) = LegGlide
-            drawLegFigure(a, p, u, look.text.copy(alpha = 0.12f), SolidGhost, ghost = true)
-            drawLegFigure(b, p, u, look.text.copy(alpha = 0.12f), SolidGhost, ghost = true)
-            val pose = LegPose(lerp(a.shin, b.shin, t), lerp(a.foot, b.foot, t), lerp(a.gaze, b.gaze, t))
-            drawLegFigure(pose, p, u, body, limb, ghost = false)
+internal fun GlideFigure(id: String, look: Look, renderer: GlassRenderer, modifier: Modifier) {
+    val line = remember { Path() }
+    val outline = remember { Path() }
+    val pictures = remember { GlassPictures() }
+    val shown = remember { Animatable(0f) }
+    BoxWithConstraints(modifier) {
+        val w = constraints.maxWidth
+        val h = constraints.maxHeight
+        // The body and the nerve in it are always of the same moment, however long the glass took.
+        val frame by produceState<GlideFrame?>(null, id, look, w, h) {
+            var quality = GLASS_QUALITY
+            var slow = 0
+            var last = 0L
+            while (true) {
+                withFrameMillis { }
+                val now = System.currentTimeMillis()
+                // Sixty frames a second is plenty for this, also on a faster screen.
+                if (now - last in 0 until 15) continue
+                last = now
+                val t = (now % (GLIDE_LOOP_SECS * 1000L)) / 1000f
+                val glass = renderer.draw(
+                    id, glideBody(id, t), glideCamera(id, t, back(w, h)), look,
+                    (w * quality).roundToInt().coerceAtLeast(1), (h * quality).roundToInt().coerceAtLeast(1), pictures,
+                )
+                slow = if (System.currentTimeMillis() - now > SLOW_MS) slow + 1 else 0
+                if (slow == SLOW_FRAMES) {
+                    quality = max(LOWEST_QUALITY, quality * 0.8f)
+                    slow = 0
+                }
+                value = GlideFrame(t, glass)
+            }
+        }
+        // It fades in once there's something to show.
+        val ready = frame != null
+        LaunchedEffect(ready) { if (ready) shown.animateTo(1f, tween(300)) }
+        Canvas(
+            Modifier.fillMaxSize().graphicsLayer {
+                alpha = shown.value
+                compositingStrategy = CompositingStrategy.Offscreen
+            },
+        ) {
+            val f = frame ?: return@Canvas
+            val body = glideBody(id, f.t)
+            val camera = glideCamera(id, f.t, back(w, h))
+            if (f.glass != null) {
+                drawImage(f.glass, dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()), filterQuality = FilterQuality.Low)
+            } else {
+                drawOutline(body, camera, look, outline)
+            }
+            drawNerve(body, camera, f.t, look, line)
         }
     }
 }
 
-/** Marks a ghost: drawn in the body's colour, not the paint. */
-private val SolidGhost: Brush? = null
+/** How many times further back than framed to stand, for a picture [w] x [h]. */
+private fun back(w: Int, h: Int) = max(1f, FRAMED * h / w)
 
-private fun DrawScope.bone(brush: Brush, from: Offset, to: Offset, w: Float) =
-    drawLine(brush, from, to, strokeWidth = w, cap = StrokeCap.Round)
-
-/** [ring]: the hand held in an "OK" sign, drawn as a small ring at the fingertips, the other fingers reaching to the chin. */
-private fun DrawScope.drawArmFigure(
-    pose: ArmPose, p: (Float, Float) -> Offset, u: Float, body: Color, limb: Brush?, ghost: Boolean, ring: Boolean = false,
-) {
-    val w = 3.2f * u
-    val b = Brush.linearGradient(listOf(body, body))
-    val neck = p(50f, 31f)
-    val hips = p(50f, 62f)
-    if (!ghost) {
-        // Body, the other arm and the legs.
-        bone(b, neck, hips, w)
-        bone(b, p(38f, 34f), p(62f, 34f), w)
-        bone(b, p(38f, 34f), p(35f, 48f), w)
-        bone(b, p(35f, 48f), p(34f, 61f), w)
-        bone(b, p(44f, 62f), p(56f, 62f), w)
-        bone(b, p(44f, 62f), p(42f, 93f), w)
-        bone(b, p(56f, 62f), p(58f, 93f), w)
+/** The nerve, glowing, with beads that slide along it as far as the glide has gone. */
+private fun DrawScope.drawNerve(body: GlideBody, camera: GlideCamera, t: Float, look: Look, line: Path) {
+    val p = evenly(body.nerve, NERVE_POINTS).map { camera.place(it, size) }
+    val w = 1.5.dp.toPx()
+    line.rewind()
+    line.moveTo(p[0].x, p[0].y)
+    for (i in 1 until p.size) line.lineTo(p[i].x, p[i].y)
+    fun stroke(width: Float) = Stroke(width, cap = StrokeCap.Round, join = StrokeJoin.Round)
+    drawPath(line, look.paintB, alpha = 0.07f, style = stroke(w * 9))
+    drawPath(line, look.paintB, alpha = 0.12f, style = stroke(w * 5.5f))
+    drawPath(line, look.paintB, alpha = 0.25f, style = stroke(w * 3))
+    drawPath(line, look.paint(p.first(), p.last()), style = stroke(w))
+    val bead = lerp(look.paintA, Color.White, 0.75f)
+    val pace = min(1f, abs(glideSpeed(t)) * 0.5f)
+    for (i in 0 until BEADS) {
+        val s = (i + 0.3f) / BEADS + body.reach * 0.085f - 0.04f
+        if (s < 0.02f || s > 0.985f) continue
+        val x = s * (NERVE_POINTS - 1)
+        val k = x.toInt()
+        val a = p[k]
+        val b = p[min(k + 1, NERVE_POINTS - 1)]
+        val at = Offset(a.x + (b.x - a.x) * (x - k), a.y + (b.y - a.y) * (x - k))
+        // They come and go at the ends of the nerve.
+        val shown = smoothStep(0f, 0.08f, s) * smoothStep(1f, 0.93f, s)
+        drawCircle(look.paintA, w * 2.6f, at, alpha = 0.16f * shown)
+        drawCircle(bead, w * (1.05f + 0.5f * pace), at, alpha = shown)
     }
-    // The head, tilting from the neck.
-    val tilt = pose.head * PI.toFloat() / 180f
-    val head = Offset(neck.x + sin(tilt) * 10f * u, neck.y - cos(tilt) * 10f * u)
-    if (!ghost) bone(b, neck, Offset(neck.x + sin(tilt) * 3f * u, neck.y - cos(tilt) * 3f * u), w)
-    drawCircle(body, 7.5f * u, head, style = Stroke(if (ghost) 1.6f * u else w))
-    // The chin, on the arm's side, tilting with the head.
-    val chin = Offset(
-        head.x + (2f * cos(tilt) - 6.5f * sin(tilt)) * u,
-        head.y + (2f * sin(tilt) + 6.5f * cos(tilt)) * u,
-    )
-    // The arm that glides: shoulder, elbow, wrist, fingertips.
-    val shoulder = p(62f, 34f + pose.shoulderDrop)
-    val elbow = at(shoulder, pose.upper, 16f * u)
-    val wrist = at(elbow, pose.fore, 14f * u)
-    val tip = at(wrist, pose.hand, 6f * u)
-    val armBrush = limb ?: b
-    val aw = if (ghost) 1.6f * u else w * 1.15f
-    bone(armBrush, shoulder, elbow, aw)
-    bone(armBrush, elbow, wrist, aw)
-    bone(armBrush, wrist, tip, aw)
-    if (!ghost) drawCircle(armBrush, 1.9f * u, wrist)
-    if (ring) {
-        drawCircle(armBrush, 2.2f * u, tip, style = Stroke(1.4f * u))
-        bone(armBrush, tip, chin, 1.6f * u)
-    }
-}
-
-private fun DrawScope.drawLegFigure(pose: LegPose, p: (Float, Float) -> Offset, u: Float, body: Color, limb: Brush?, ghost: Boolean) {
-    val w = 3.2f * u
-    val b = Brush.linearGradient(listOf(body, body))
-    val hip = p(40f, 58f)
-    val knee = p(62f, 58f)
-    if (!ghost) {
-        // The chair.
-        val chair = Brush.linearGradient(listOf(body.copy(alpha = 0.35f), body.copy(alpha = 0.35f)))
-        bone(chair, p(28f, 63f), p(60f, 63f), 2f * u)
-        bone(chair, p(30f, 63f), p(30f, 94f), 2f * u)
-        bone(chair, p(58f, 63f), p(58f, 94f), 2f * u)
-        bone(chair, p(28f, 63f), p(28f, 30f), 2f * u)
-        // The other leg, resting bent, behind.
-        val rest = Brush.linearGradient(listOf(body.copy(alpha = 0.45f), body.copy(alpha = 0.45f)))
-        bone(rest, p(42f, 59f), p(60f, 60f), w)
-        bone(rest, p(60f, 60f), p(60f, 85f), w)
-        bone(rest, p(60f, 85f), p(68f, 85f), w)
-        // Trunk, sitting tall, and the arm resting on the thigh.
-        bone(b, hip, p(42f, 32f), w)
-        bone(b, p(42f, 33f), p(46f, 46f), w)
-        bone(b, p(46f, 46f), p(55f, 55f), w)
-    }
-    // The head, nodding from the neck: chin down to the chest, or up to look at the ceiling.
-    // The eye shows where it looks.
-    val neck = p(43f, 30f)
-    val head = at(neck, -90f + pose.gaze * 0.5f, 9f * u)
-    if (!ghost) bone(b, p(42f, 32f), neck, w)
-    drawCircle(body, 7f * u, head, style = Stroke(if (ghost) 1.6f * u else w))
-    drawCircle(body, (if (ghost) 1f else 1.5f) * u, at(head, pose.gaze, 3.8f * u))
-    // The leg that glides: hip, knee, ankle, toes.
-    val ankle = at(knee, pose.shin, 22f * u)
-    val toes = at(ankle, pose.foot, 8f * u)
-    val legBrush = limb ?: b
-    val lw = if (ghost) 1.6f * u else w * 1.15f
-    if (!ghost) bone(legBrush, hip, knee, lw)
-    bone(legBrush, knee, ankle, lw)
-    bone(legBrush, ankle, toes, lw)
-    if (!ghost) drawCircle(legBrush, 1.9f * u, ankle)
 }

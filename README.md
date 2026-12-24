@@ -89,10 +89,11 @@ on a GPS activity's map, which takes the drag for itself):
   each with its own sets (reps and weight per set) and rest. During the
   activity a bar across the top fills as sets are done, and each set is a
   round button showing its reps (a thin light grey ring until it's done,
-  the next one a little brighter with a soft wash inside, then a disc
-  filled with the theme's paint): tap it when done and the rest timer
-  starts, with a sound and a buzz when it's over (also with the screen
-  off). The rest panel floats over the bottom of the list, with Skip,
+  the next one a little brighter with a soft wash inside): tap it when
+  done and the theme's paint spreads through it like ink from your
+  finger, and the rest timer starts, with a sound and a buzz when it's
+  over (also with the screen off). The rest panel floats over the bottom
+  of the list: a dial that empties, which set comes next, and Skip,
   −15 s and +30 s; when the rest runs out it stays up, in a soft amber,
   counting how far over you've gone until the next set (or Done). Hold a
   set to record fewer reps or change its weight; the ± buttons change the
@@ -154,23 +155,27 @@ on a GPS activity's map, which takes the drag for itself):
   you like. For example: get ready 10 s, warm-up 5 min, then 5 × (all out
   20 s, recover 2 min), then cool-down 5 min. Each interval change sounds
   (high for hard work, low for rest) with ticks for the last three seconds.
-  The ring counts down smoothly at the screen's frame rate; under it the
-  whole program is one bar, each interval to scale in its intensity's colour
-  with a marker where you are, and the next three intervals are listed below.
-* **Meditation.** A quiet countdown with a singing bowl at the end, or enter
-  a session done elsewhere afterwards.
+  The ring is the whole program: each interval round it to scale in its
+  intensity's colour, thicker the harder it is, the current one swollen and
+  filling smoothly at the screen's frame rate. The next three intervals are
+  listed below.
+* **Meditation.** A quiet countdown, a fine ring round a lotus that slowly
+  opens and closes, with a singing bowl at the end; or enter a session done
+  elsewhere afterwards.
 * **Breathing.** Breath-hold rounds: breathe deeply 40 times (an optional
-  pacing guide, a glass vessel that fills and empties with each breath), tap, breathe out fully
-  and hold while a stopwatch runs; tap when you must breathe, take a full
-  recovery breath and hold it for 10 seconds; then the next round begins.
-  The counts are settings (the pace in tenths of a second, 2.5 s a breath
-  by default), and the Graphs tab tracks your longest hold.
+  pacing guide, a globe of level lines that fills with light and empties
+  with each breath), tap, breathe out fully and hold while a stopwatch runs;
+  tap when you must breathe, take a full recovery breath and hold it for 10
+  seconds; then the next round begins. The counts are settings (the pace in
+  tenths of a second, 2.5 s a breath by default), and the Graphs tab tracks
+  your longest hold.
 * **Nerve gliding.** Gentle nerve flossing: the median, ulnar, radial and
   sciatic glides, each a *slider* (the nerve is drawn one way at one end as
   it's given slack at the other, so it slides without being stretched). Each
-  glide has a moving figure showing it, where to start and what to do, and
-  set buttons for the left and right sides: two sets of eight slow reps a
-  side to begin with, a conservative dose. The glides, sets and reps are
+  glide has a moving figure showing it (a body of glass with the nerve lit
+  inside, sliding as it does), where to start and what to do, and set
+  buttons for the left and right sides: two sets of eight slow reps a side
+  to begin with, a conservative dose. The glides, sets and reps are
   settings.
 
 The screen can be kept on during activities (a setting, and the sun button

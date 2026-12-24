@@ -148,7 +148,10 @@ fun TrailMap(
             st.addSource(GeoJsonSource("filled"))
             st.addSource(GeoJsonSource("stopped"))
             st.addImage(STOP_ICON, stopIcon(context.resources.displayMetrics.density))
-            marker?.let { MapMarkers.addImages(st, it, context.resources.displayMetrics.density, look.paintA.toArgb()) }
+            marker?.let {
+                val paint = intArrayOf(look.paintA.toArgb(), look.paintB.toArgb(), look.paintC.toArgb())
+                MapMarkers.addImages(st, it, context.resources.displayMetrics.density, paint)
+            }
             // A filled-in start: dashed, under the trail, as a guess at the way.
             st.addLayer(
                 LineLayer("filled-line", "filled").withProperties(

@@ -3,15 +3,24 @@ package io.github.singularity098.evolve.ui
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.PointF
+import android.graphics.Shader
 import androidx.compose.ui.graphics.asAndroidPath
 import androidx.compose.ui.graphics.vector.PathParser
 import io.github.singularity098.evolve.core.WorkoutKind
 import org.maplibre.android.maps.Style
 import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.acos
+import kotlin.math.atan2
 import kotlin.math.cos
+import kotlin.math.exp
+import kotlin.math.hypot
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.sin
 
 /**
@@ -22,7 +31,7 @@ import kotlin.math.sin
  */
 enum class Marker(val rotates: Boolean, val periodMs: Long) {
     PLANE(true, 0), CAR(true, 0), BOAT(true, 0),
-    WALK(false, 1000), RUN(false, 650), HIKE(false, 1100), BIKE(false, 700);
+    WALK(false, 1020), RUN(false, 660), HIKE(false, 1160), BIKE(false, 740);
 
     val animated get() = periodMs > 0
 
@@ -41,20 +50,20 @@ enum class Marker(val rotates: Boolean, val periodMs: Long) {
 }
 
 object MapMarkers {
-    /** Poses in one stride, on foot. */
-    const val FRAMES = 8
+    /** Poses in one stride, on foot (or one turn of the pedals): enough to look like movement, few enough to be easy on the battery. */
+    const val FRAMES = 16
 
     /** The image of [frame] (or standing, for -1), facing west (mirrored) or east. */
     fun image(m: Marker, frame: Int, west: Boolean): String =
         "marker-${m.name}-${if (m.animated) frame else 0}-${if (m.rotates || !west) "e" else "w"}"
 
-    /** Adds every image of [m] to the style, in [fill] (the theme's paint). */
-    fun addImages(st: Style, m: Marker, density: Float, fill: Int) {
+    /** Adds every image of [m] to the style, in the theme's [paint] (its three colours). */
+    fun addImages(st: Style, m: Marker, density: Float, paint: IntArray) {
         val frames = if (m.animated) (-1 until FRAMES) else (0..0)
         for (f in frames) {
-            val east = draw(m, f, density, fill, mirror = false)
+            val east = draw(m, f, density, paint, mirror = false)
             st.addImage(image(m, f, false), east)
-            if (!m.rotates) st.addImage(image(m, f, true), draw(m, f, density, fill, mirror = true))
+            if (!m.rotates) st.addImage(image(m, f, true), draw(m, f, density, paint, mirror = true))
         }
     }
 
@@ -62,7 +71,7 @@ object MapMarkers {
 
     private fun path(d: String): Path = PathParser().parsePathString(d).toPath().asAndroidPath()
 
-    private fun draw(m: Marker, frame: Int, density: Float, fill: Int, mirror: Boolean): Bitmap {
+    private fun draw(m: Marker, frame: Int, density: Float, colours: IntArray, mirror: Boolean): Bitmap {
         // 48 units, plus room round it for the shadow.
         val dp = if (m.rotates) 46f else 42f
         val unit = dp * density / 48f
@@ -71,12 +80,8 @@ object MapMarkers {
         val c = Canvas(bmp)
         c.scale(unit, unit)
         c.translate(4f, 4f)
-        if (mirror) {
-            c.translate(48f, 0f)
-            c.scale(-1f, 1f)
-        }
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-        if (m.rotates) vehicle(c, paint, m, fill) else badge(c, paint, m, frame, fill)
+        if (m.rotates) vehicle(c, paint, m, colours[0]) else badge(c, paint, m, frame, colours, mirror)
         return bmp
     }
 
@@ -147,169 +152,223 @@ object MapMarkers {
 
     // ------------------------------------------------------------ figures
 
-    /** The bicycle on a 24 grid: wheels at (6, 14) and (18, 14), the cranks at (12, 14). */
-    private const val BIKE_FRAME =
-        "M 6 14 L 9.5 8 L 15.5 8 L 18 14 M 9.5 8 L 12 14 L 15.5 8 M 6 14 L 12 14 " +
-            "M 9.5 8 L 9.8 6 M 8.4 6 L 11 6 M 15.5 8 L 16 5.4 L 17.3 5.4"
-
-    private class Gait(val amp: Float, val knee: Float, val arm: Float, val elbow: Float, val lean: Float)
-
-    private fun gait(m: Marker) = when (m) {
-        Marker.RUN -> Gait(38f, 85f, 30f, 95f, 12f)
-        Marker.HIKE -> Gait(20f, 38f, 18f, 30f, 8f)
-        else -> Gait(24f, 40f, 22f, 25f, 4f)
-    }
-
-    /** A disc in the paint with a white ring, and the figure in ink, facing east. */
-    private fun badge(c: Canvas, p: Paint, m: Marker, frame: Int, fill: Int) {
+    /** A disc in the paint with a white ring, and the figure in ink on it, facing east or (mirrored) west. */
+    private fun badge(c: Canvas, p: Paint, m: Marker, frame: Int, paint: IntArray, mirror: Boolean) {
         p.style = Paint.Style.FILL
         p.color = Color.WHITE
         p.setShadowLayer(2.5f, 0f, 1.2f, 0x66000000)
         c.drawCircle(24f, 24f, 21f, p)
         p.clearShadowLayer()
-        p.color = fill
-        c.drawCircle(24f, 24f, 18.6f, p)
+        p.shader = LinearGradient(5f, 5f, 43f, 43f, paint, floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP)
+        c.drawCircle(24f, 24f, 18.7f, p)
+        p.shader = null
         p.color = INK
-        p.style = Paint.Style.STROKE
-        p.strokeCap = Paint.Cap.ROUND
-        p.strokeJoin = Paint.Join.ROUND
+        if (mirror) c.scale(-1f, 1f, 24f, 24f)
+        val phase = if (frame < 0) null else frame / FRAMES.toFloat()
         if (m == Marker.BIKE) {
-            rider(c, p, frame)
-            return
+            // The wheels stand on y = 0, the bicycle centred on x = 0.
+            c.translate(24f, 34.6f)
+            c.scale(1.12f, 1.12f)
+            rider(c, p, phase ?: 0f)
+        } else {
+            // On a 24 grid, the feet at y = 22.
+            c.translate(24f, 36.4f)
+            c.scale(1.13f, 1.13f)
+            c.translate(-11.4f, -22.2f)
+            walker(c, p, m, phase)
         }
-        figure(c, p, m, frame)
+    }
+
+    /** The parts of a figure, far side and near: tapered rods, each side filled in one go. */
+    private class Limbs {
+        private val far = Path()
+        private val near = Path()
+        fun add(a: PointF, b: PointF, ra: Float, rb: Float, isFar: Boolean = false) =
+            (if (isFar) far else near).addRod(a.x, a.y, b.x, b.y, ra, rb)
+
+        /** The far side fainter, then [between], then the near side. */
+        fun draw(c: Canvas, p: Paint, between: () -> Unit = {}) {
+            p.style = Paint.Style.FILL
+            p.alpha = 107
+            c.drawPath(far, p)
+            p.alpha = 255
+            between()
+            p.style = Paint.Style.FILL
+            c.drawPath(near, p)
+        }
+    }
+
+    /** The point [length] from here at [degrees] from straight down, forward being positive. */
+    private fun PointF.swing(degrees: Float, length: Float) =
+        PointF(x + sin(rad(degrees)) * length, y + cos(rad(degrees)) * length)
+
+    private fun rad(degrees: Float) = degrees * PI.toFloat() / 180f
+
+    /** Where a limb of two bones from [a] to [b] bends; [side] is which way. */
+    private fun bend(a: PointF, b: PointF, upper: Float, lower: Float, side: Float): PointF {
+        val d = hypot(b.x - a.x, b.y - a.y).coerceIn(0.5f, upper + lower - 0.02f)
+        val turn = atan2(b.y - a.y, b.x - a.x) +
+            side * acos(((upper * upper + d * d - lower * lower) / (2 * upper * d)).coerceIn(-1f, 1f))
+        return PointF(a.x + upper * cos(turn), a.y + upper * sin(turn))
+    }
+
+    /** A rise and fall round [middle] of a stride (which wraps round), [wide] across. */
+    private fun bump(phase: Float, middle: Float, wide: Float): Float {
+        val d = abs(phase - middle).let { min(it, 1 - it) }
+        return exp(-d * d / (2 * wide * wide))
     }
 
     /**
-     * A rider on a bicycle, on a 24 grid (moved into the disc): [frame] of [FRAMES] in one turn
-     * of the cranks, or -1 standing still (pedals level). The legs reach from the saddle to the
-     * pedals, knees forward; the wheels' spokes turn as it rolls. The far leg and crank are fainter.
+     * How the joints move through one stride of a leg, which lands at 0 and leaves the ground at
+     * about 0.6: the hip's swing, the knee's bend and the foot's tip (up positive), in degrees.
      */
-    private fun rider(c: Canvas, p: Paint, frame: Int) {
-        val moving = frame >= 0
-        val f = if (moving) frame else 0
-        val pi = PI.toFloat()
-        val crank = if (moving) 2 * pi * f / FRAMES else 0f
-        c.save()
-        c.translate(10.2f, 14.8f)
-        c.scale(1.15f, 1.15f)
-        // Wheels: a rim and three spokes, a quarter of a spoke's turn a frame.
-        p.style = Paint.Style.STROKE
-        p.strokeWidth = 1.4f
-        for (wx in floatArrayOf(6f, 18f)) {
-            c.drawCircle(wx, 14f, 3.5f, p)
-            val spin = f * pi / 6f
-            p.strokeWidth = 0.7f
-            for (k in 0 until 3) {
-                val a = spin + k * 2 * pi / 3
-                c.drawLine(wx - 3.2f * cos(a), 14f - 3.2f * sin(a), wx + 3.2f * cos(a), 14f + 3.2f * sin(a), p)
-            }
-            p.strokeWidth = 1.4f
-        }
-        val hipX = 9.8f
-        val hipY = 5.2f
-        // A leg from the hip to the pedal at crank angle [a], knee to the front.
-        fun leg(a: Float): Path {
-            val px = 12f + 2.1f * cos(a)
-            val py = 14f + 2.1f * sin(a)
-            val l1 = 5.4f
-            val l2 = 5.6f
-            val dx = px - hipX
-            val dy = py - hipY
-            val d = kotlin.math.sqrt(dx * dx + dy * dy).coerceIn(0.5f, l1 + l2 - 0.01f)
-            val base = kotlin.math.atan2(dy, dx)
-            val off = kotlin.math.acos(((l1 * l1 + d * d - l2 * l2) / (2 * l1 * d)).coerceIn(-1f, 1f))
-            val kx = hipX + l1 * cos(base - off)
-            val ky = hipY + l1 * sin(base - off)
-            return Path().apply { moveTo(hipX, hipY); lineTo(kx, ky); lineTo(px, py) }
-        }
-        fun crankArm(a: Float) = Path().apply { moveTo(12f, 14f); lineTo(12f + 2.1f * cos(a), 14f + 2.1f * sin(a)) }
-        // Far side first, fainter.
-        p.alpha = 115
-        p.strokeWidth = 1.2f
-        c.drawPath(crankArm(crank + pi), p)
-        p.strokeWidth = 1.9f
-        c.drawPath(leg(crank + pi), p)
-        p.alpha = 255
-        p.strokeWidth = 1.4f
-        c.drawPath(path(BIKE_FRAME), p)
-        c.drawCircle(12f, 14f, 1.1f, p)
-        p.strokeWidth = 1.2f
-        c.drawPath(crankArm(crank), p)
-        // The rider: leaning to the bars, a hand on them.
-        p.strokeWidth = 1.9f
-        c.drawPath(leg(crank), p)
-        c.drawPath(Path().apply { moveTo(hipX, hipY); lineTo(13.9f, 1.7f); lineTo(15.4f, 3.4f); lineTo(16.6f, 5.2f) }, p)
-        p.style = Paint.Style.FILL
-        c.drawCircle(15.5f, 0.1f, 1.7f, p)
-        c.restore()
-    }
+    private class Gait(
+        val hip: (Float) -> Float, val knee: (Float) -> Float, val foot: (Float) -> Float,
+        val arm: Float, val elbow: Float, val lean: Float, val hop: Float = 0f,
+    )
+
+    private fun wave(phase: Float) = cos(2 * PI.toFloat() * phase)
+
+    private val Walking = Gait(
+        hip = { 9 + 21 * wave(it) },
+        knee = { 6 + 13 * bump(it, 0.13f, 0.06f) + 56 * bump(it, 0.72f, 0.095f) },
+        foot = { 20 * bump(it, 0f, 0.05f) - 48 * bump(it, 0.62f, 0.07f) + 6 * bump(it, 0.85f, 0.06f) },
+        arm = 23f, elbow = 22f, lean = 3f,
+    )
+    private val Running = Gait(
+        hip = { 14 + 36 * wave(it + 0.02f) },
+        knee = { 18 + 22 * bump(it, 0.14f, 0.07f) + 98 * bump(it, 0.66f, 0.115f) },
+        foot = { 6 * bump(it, 0f, 0.05f) - 62 * bump(it, 0.5f, 0.11f) - 20 * bump(it, 0.7f, 0.1f) },
+        arm = 40f, elbow = 96f, lean = 11f, hop = 1.1f,
+    )
+    private val Hiking = Gait(
+        hip = { 13 + 20 * wave(it) },
+        knee = { 11 + 13 * bump(it, 0.13f, 0.06f) + 58 * bump(it, 0.72f, 0.1f) },
+        foot = { 18 * bump(it, 0f, 0.05f) - 42 * bump(it, 0.62f, 0.07f) },
+        arm = 17f, elbow = 48f, lean = 9f,
+    )
+
+    /** Standing: the feet a little apart, the arms at rest. */
+    private val Standing = Gait(hip = { 2 + 7 * wave(it) }, knee = { 4f }, foot = { 0f }, arm = 6f, elbow = 14f, lean = 1f)
 
     /**
-     * A stick figure mid-stride on a 24 grid (moved into the disc): [frame] of [FRAMES] in
-     * one stride, or -1 standing. Legs swing from the hip and bend at the knee on the way
-     * forward; arms swing against them. The far limbs are fainter.
+     * Someone on foot, [phase] (0 to 1) through a stride, or standing if null. The lower foot is
+     * always on the ground, so the body rises and falls with the step; the arms swing against the
+     * legs, and the far limbs are fainter.
      */
-    private fun figure(c: Canvas, p: Paint, m: Marker, frame: Int) {
-        val g = gait(m)
-        val moving = frame >= 0
-        val k = if (moving) 1f else 0f
-        val phase = if (moving) 2 * PI.toFloat() * frame / FRAMES else 0f
-        val r = PI.toFloat() / 180f
-        val lean = (if (moving) g.lean else 2f) * r
-        fun tx(x: Float) = 7.2f + x * 1.4f
-        fun ty(y: Float) = 5.6f + y * 1.4f
-        val hx = 11.6f
-        val hy = 13.2f
-        val sx = hx + 5.2f * sin(lean)
-        val sy = hy - 5.2f * cos(lean)
-        val cx = sx + 2.7f * sin(lean)
-        val cy = sy - 2.7f * cos(lean)
-        fun limb(pts: FloatArray): Path = Path().apply {
-            moveTo(tx(pts[0]), ty(pts[1]))
-            var i = 2
-            while (i < pts.size) {
-                lineTo(tx(pts[i]), ty(pts[i + 1]))
-                i += 2
-            }
+    private fun walker(c: Canvas, p: Paint, m: Marker, phase: Float?) {
+        val g = when {
+            phase == null -> Standing
+            m == Marker.RUN -> Running
+            m == Marker.HIKE -> Hiking
+            else -> Walking
         }
-        fun leg(ph: Float): FloatArray {
-            val a = k * g.amp * sin(ph) * r
-            val fl = (5f + k * g.knee * max(0f, cos(ph))) * r
-            val kx = hx + 4.2f * sin(a)
-            val ky = hy + 4.2f * cos(a)
-            return floatArrayOf(hx, hy, kx, ky, kx + 4.2f * sin(a - fl), ky + 4.2f * cos(a - fl))
+        val now = phase ?: 0f
+
+        class Leg(at: Float) {
+            val hip = g.hip(at)
+            val shin = hip - g.knee(at)
+            val foot = rad(g.foot(at))
+            // From a hip at the origin.
+            val knee = PointF(0f, 0f).swing(hip, 5.1f)
+            val ankle = knee.swing(shin, 5f)
+            val toe = PointF(ankle.x + cos(foot) * 2.5f, ankle.y + 0.55f - sin(foot) * 2.5f)
         }
-        fun arm(ph: Float): FloatArray {
-            val b = -k * g.arm * sin(ph) * r + lean
-            val e = (if (moving) g.elbow else 10f) * r
-            val ex = sx + 3.1f * sin(b)
-            val ey = sy + 3.1f * cos(b)
-            return floatArrayOf(sx, sy, ex, ey, ex + 2.9f * sin(b + e), ey + 2.9f * cos(b + e))
+        val near = Leg(now)
+        val far = Leg((now + 0.5f) % 1f)
+        val lowest = max(max(near.ankle.y, near.toe.y), max(far.ankle.y, far.toe.y))
+        val hop = g.hop * max(0f, sin(2 * PI.toFloat() * (now * 2 - 0.1f)))
+        val hip = PointF(10.6f, 21.6f - lowest - hop)
+        val lean = rad(g.lean)
+        val neck = PointF(hip.x + sin(lean) * 6.3f, hip.y - cos(lean) * 6.3f)
+        val head = PointF(neck.x + sin(lean) * 3.1f + 0.35f, neck.y - cos(lean) * 3f)
+        val shoulder = PointF(neck.x, neck.y + 0.7f)
+
+        val limbs = Limbs()
+        fun arm(at: Float, isFar: Boolean): PointF {
+            val upper = g.lean * 0.6f - g.arm * wave(at)
+            val elbow = shoulder.swing(upper, 3.7f)
+            val hand = elbow.swing(upper + g.elbow + 8 * sin(2 * PI.toFloat() * at), 3.5f)
+            limbs.add(shoulder, elbow, 1.02f, 0.8f, isFar)
+            limbs.add(elbow, hand, 0.8f, 0.62f, isFar)
+            return hand
         }
-        val pi = PI.toFloat()
-        p.strokeWidth = 2.2f
-        p.alpha = 115
-        c.drawPath(limb(leg(phase + pi)), p)
-        c.drawPath(limb(arm(phase)), p)
-        p.alpha = 255
-        val nearArm = arm(phase + pi)
+        fun leg(l: Leg, isFar: Boolean) {
+            fun at(q: PointF) = PointF(hip.x + q.x, hip.y + q.y)
+            limbs.add(hip, at(l.knee), 1.55f, 1.1f, isFar)
+            limbs.add(at(l.knee), at(l.ankle), 1.1f, 0.72f, isFar)
+            limbs.add(at(l.ankle), at(l.toe), 0.85f, 0.62f, isFar)
+        }
+        arm(now, isFar = true)
+        leg(far, isFar = true)
+        leg(near, isFar = false)
+        limbs.add(PointF(hip.x, hip.y - 0.3f), PointF(neck.x, neck.y + 0.6f), 1.65f, 1.95f)
+        limbs.add(neck, head, 0.85f, 0.85f)
+        limbs.add(head, head, 2.05f, 2.05f)
+        val hand = arm(now + 0.5f, isFar = false)
         if (m == Marker.HIKE) {
             // A pack on the back, and a stick from the near hand to the ground ahead.
-            val bx = sx - 1.2f
-            val by = sy + 0.6f
-            p.style = Paint.Style.FILL
-            c.drawPath(Path().apply {
-                moveTo(tx(bx), ty(by)); lineTo(tx(bx - 2.6f), ty(by + 0.4f))
-                lineTo(tx(bx - 2.4f), ty(by + 4.6f)); lineTo(tx(bx + 0.2f), ty(by + 4.4f)); close()
-            }, p)
-            p.style = Paint.Style.STROKE
-            c.drawPath(limb(floatArrayOf(nearArm[4] - 0.6f, nearArm[5] - 1.6f, nearArm[4] + 1.2f, 21.6f)), p)
+            fun back(away: Float, up: Float) =
+                PointF(hip.x + sin(lean) * up - cos(lean) * away, hip.y - cos(lean) * up - sin(lean) * away)
+            limbs.add(back(2.4f, 1.5f), back(2.3f, 5.6f), 1.75f, 1.5f)
+            val swing = if (phase == null) 0f else sin(2 * PI.toFloat() * now)
+            limbs.add(hand, PointF(hand.x + 1.5f + 1.2f * swing, 22f), 0.28f, 0.24f)
+            limbs.add(hand, PointF(hand.x - 0.35f, hand.y - 1.1f), 0.34f, 0.34f)
         }
-        c.drawPath(limb(leg(phase)), p)
-        c.drawPath(limb(floatArrayOf(hx, hy, sx, sy)), p)
-        c.drawPath(limb(nearArm), p)
-        p.style = Paint.Style.FILL
-        c.drawCircle(tx(cx), ty(cy), 2.8f, p)
+        limbs.draw(c, p)
+    }
+
+    private const val BIKE_FRAME =
+        "M -5.6 -3.6 L -0.4 -3.6 L 4 -9.2 L -2.2 -9 M -5.6 -3.6 L -2.4 -9 L -0.4 -3.6 M -2.4 -9 L -2.7 -10.4 " +
+            "M 4 -9.2 L 5.6 -3.6 M 4 -9.2 L 3.8 -10.6 L 5.3 -10.9 M -3.7 -10.5 L -1.6 -10.4"
+
+    /**
+     * Someone on a bicycle, the cranks [turn] (0 to 1) of the way round; at 0 they're level. The
+     * legs reach from the saddle to the pedals, knees forward, and the hands to the bars.
+     */
+    private fun rider(c: Canvas, p: Paint, turn: Float) {
+        val hip = PointF(-2.6f, -11.8f)
+        val shoulders = PointF(2.5f, -16.4f)
+        val shoulder = PointF(2.5f, -16f)
+        val bars = PointF(4.9f, -10.9f)
+        val head = PointF(4.5f, -19f)
+        val limbs = Limbs()
+        fun leg(isFar: Boolean) {
+            val a = 2 * PI.toFloat() * turn + if (isFar) PI.toFloat() else 0f
+            val ankle = PointF(-0.4f + 1.75f * cos(a), -4.1f + 1.75f * sin(a))
+            val knee = bend(hip, ankle, 5f, 5.2f, -1f)
+            limbs.add(hip, knee, 1.35f, 0.95f, isFar)
+            limbs.add(knee, ankle, 0.95f, 0.62f, isFar)
+            limbs.add(PointF(ankle.x - 0.5f, ankle.y + 0.35f), PointF(ankle.x + 1.6f, ankle.y + 0.5f + 0.25f * sin(a)), 0.62f, 0.5f, isFar)
+        }
+        leg(isFar = true)
+        val farElbow = bend(shoulder, bars, 3.3f, 3.4f, 1f)
+        limbs.add(shoulder, farElbow, 0.85f, 0.66f, isFar = true)
+        limbs.add(farElbow, bars, 0.66f, 0.52f, isFar = true)
+        leg(isFar = false)
+        limbs.add(hip, shoulders, 1.6f, 1.65f)
+        limbs.add(shoulders, head, 0.8f, 0.8f)
+        limbs.add(head, head, 1.85f, 1.85f)
+        val elbow = bend(shoulder, bars, 3.4f, 3.4f, 1f)
+        limbs.add(shoulder, elbow, 0.95f, 0.7f)
+        limbs.add(elbow, bars, 0.7f, 0.56f)
+        limbs.draw(c, p) {
+            // The bicycle, between the far leg and the near one.
+            p.style = Paint.Style.STROKE
+            p.strokeCap = Paint.Cap.ROUND
+            p.strokeJoin = Paint.Join.ROUND
+            for (x in floatArrayOf(-5.6f, 5.6f)) {
+                p.strokeWidth = 0.75f
+                c.drawCircle(x, -3.6f, 3.3f, p)
+                p.strokeWidth = 0.16f
+                for (i in 0 until 5) {
+                    // 2.2 turns of the wheel to one of the cranks brings the spokes round to match.
+                    val a = 2 * PI.toFloat() * turn * 2.2f + i * PI.toFloat() / 5
+                    c.drawLine(x - cos(a) * 3, -3.6f - sin(a) * 3, x + cos(a) * 3, -3.6f + sin(a) * 3, p)
+                }
+            }
+            p.strokeWidth = 0.75f
+            c.drawPath(path(BIKE_FRAME), p)
+        }
     }
 }
