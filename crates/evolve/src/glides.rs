@@ -1,12 +1,13 @@
 //! Nerve gliding (nerve flossing): the glides Evolve knows, with brief
-//! instructions. The median, radial and sciatic ones are *sliders*: as the
-//! nerve is drawn one way at one end it's given slack at the other, so it
-//! slides without being stretched. That makes them the gentlest kind, a safe
-//! place to start. The ulnar one follows an NHS leaflet instead (owner,
-//! 2026-12-24), its steps and photos, with its dose in the note: "What is an
-//! Ulnar Nerve Entrapment?", Calderdale and Huddersfield NHS Foundation
-//! Trust, csph0114 v3. The head stays upright in it. The app draws each one
-//! by its id.
+//! instructions. Each is a *slider*: as the nerve is drawn one way at one
+//! end it's given slack at the other, so it slides without being stretched.
+//! That makes them the gentlest kind, a safe place to start. The app draws
+//! each one by its id.
+//!
+//! The ulnar one's arm movement is an NHS leaflet's, steps and photos, with
+//! its dose in the note: "What is an Ulnar Nerve Entrapment?", Calderdale and
+//! Huddersfield NHS Foundation Trust, csph0114 v3. The leaflet keeps the head
+//! upright; the tilt is ours, to match the others (owner, 2026-12-24).
 
 use serde::{Deserialize, Serialize};
 
@@ -61,12 +62,12 @@ pub fn catalogue() -> Vec<GlideInfo> {
             "Ulnar nerve glide",
             "Inside of the elbow, little and ring fingers",
             "Stand tall, the arm straight out to the side at shoulder height, palm up. Make an \"OK\" sign: \
-             a circle with the thumb and first finger. Head upright, and it stays so.",
+             a circle with the thumb and first finger. Head upright.",
             &[
-                "Keeping the \"OK\", bend the elbow and bring the hand to your face, turning the wrist,",
-                "so the circle goes round your eye like glasses, if you can, \
-                 the other fingers pointing down along your cheek.",
-                "Then straighten the elbow again, the arm back out to the side, still in an \"OK\".",
+                "Keeping the \"OK\", bend the elbow and bring the hand to your face, turning the wrist, so the \
+                 circle goes round your eye like glasses, if you can, the other fingers pointing down along your cheek,",
+                "while tilting your head towards that hand (ear to shoulder).",
+                "Then straighten the elbow, the arm back out to the side, still in an \"OK\", as the head tilts away.",
             ],
             "This one goes at a medium speed, for 30 seconds at most, three times a day. Not first thing in the \
              morning or just before bed: it may bring your symptoms on for a while. (From an NHS leaflet.)",

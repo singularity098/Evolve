@@ -187,10 +187,10 @@ internal fun glideBody(id: String, t: Float): GlideBody {
     b.rod(0, Vec(-3.8f, 12f, 0.2f), Vec(3.8f, 12f, 0.2f), 8.3f, 8.3f, body, 8f)
     b.rod(0, Vec(-6.6f, 1f, -0.6f), Vec(6.6f, 1f, -0.6f), 9.6f, 9.6f, body, 5f)
 
-    // The head: tilting towards (+) or away from the arm that glides, or nodding, or (the ulnar glide)
-    // upright. The neck takes half.
+    // The head: tilting towards (+) or away from the arm that glides, or nodding. The neck takes half.
     val tilt = when (id) {
         "median" -> lerp(-20f, 24f, headReach)
+        "ulnar" -> lerp(-14f, 24f, headReach)
         "radial" -> lerp(-16f, 24f, headReach)
         else -> 0f
     }
@@ -260,6 +260,7 @@ internal fun glideBody(id: String, t: Float): GlideBody {
                 val atFace = head(eye - d * 8.6f - (n cross d) * 5.4f - n * 2.4f)
                 val bent = joint(shoulder, atFace, 28f, 25f, Vec(1f, 0.55f, 0.05f))
                 val upper = (bent - shoulder).unit()
+                val along = turn(d, 1f)
                 val fore = (atFace - bent).unit()
                 // Each part swings up and over: its angle as the eye sees it (90 is up), and how far it leans out.
                 fun angle(v: Vec) = atan2(v.y, v.x).let { if (it < -0.6f) it + 2 * PI.toFloat() else it }
@@ -267,9 +268,9 @@ internal fun glideBody(id: String, t: Float): GlideBody {
                 val midway = sin(PI.toFloat() * reach)
                 elbow = shoulder + swung(lerp(rad(-9f), angle(upper), reach), lerp(0.05f, upper.z, reach)) * 28f
                 wrist = elbow + swung(lerp(rad(-5f), angle(fore), reach), lerp(0.06f, fore.z, reach) + 0.3f * midway) * 25f
-                val across = lerp(rad(-7f), angle(d), wristReach)
-                fingers = swung(across, lerp(0.04f, d.z, wristReach) + 0.22f * sin(PI.toFloat() * wristReach))
-                palm = mix(Vec(-sin(across), cos(across), 0f), n, ease((wristReach - 0.25f) / 0.75f)).unit()
+                val across = lerp(rad(-7f), angle(along), wristReach)
+                fingers = swung(across, lerp(0.04f, along.z, wristReach) + 0.22f * sin(PI.toFloat() * wristReach))
+                palm = mix(Vec(-sin(across), cos(across), 0f), turn(n, 1f), ease((wristReach - 0.25f) / 0.75f)).unit()
                 curl = 0.22f
             }
         }
