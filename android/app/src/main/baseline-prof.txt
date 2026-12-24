@@ -1,0 +1,5 @@
+# What Android compiles ahead of time, rather than after it has seen the app run for a while, so the
+# first look at a screen after an update isn't the slow one: all of Evolve's own code. The libraries
+# bring lists of their own.
+HSPLio/github/singularity098/evolve/**->**(**)**
+Lio/github/singularity098/evolve/**;

@@ -24,12 +24,6 @@ internal fun smoothStep(from: Float, to: Float, x: Float): Float {
     return p * p * (3 - 2 * p)
 }
 
-/** Fast, then settling: 0 to 1. */
-internal fun settle(x: Float): Float {
-    val p = 1 - x.coerceIn(0f, 1f)
-    return 1 - p * p * p
-}
-
 /** An arc of a circle round [center], from [start] degrees (0 points right, clockwise) through [sweep]. */
 internal fun DrawScope.arc(
     brush: Brush, center: Offset, radius: Float, width: Float, start: Float, sweep: Float,

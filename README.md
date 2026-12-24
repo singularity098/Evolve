@@ -89,23 +89,23 @@ on a GPS activity's map, which takes the drag for itself):
   each with its own sets (reps and weight per set) and rest. During the
   activity a bar across the top fills as sets are done, and each set is a
   round button showing its reps (a thin light grey ring until it's done,
-  the next one a little brighter with a soft wash inside): tap it when
-  done and it fills with the theme's paint like a glass with water, and
-  the rest timer starts, with a sound and a buzz when it's over (also with
-  the screen off). The rest panel floats over the bottom
-  of the list: a dial that empties, which set comes next, and Skip,
-  −15 s and +30 s; when the rest runs out it stays up, in a soft amber,
-  counting how far over you've gone until the next set (or Done). Hold a
-  set to record fewer reps or change its weight; the ± buttons change the
-  weight for the sets still to do. Add exercises or sets as you go. An
-  exercise with every set done is marked off and folds down to a thin row
-  with a tick (tap it to open it again) until another set is added; the
-  list stays where it is rather than scrolling to the next. The activity
+  the next one a little brighter with a soft wash inside, then a disc
+  filled with the theme's paint): tap it when done and the rest timer
+  starts, with a sound and a buzz when it's over (also with the screen
+  off). The rest panel floats over the bottom of the list: a dial that
+  empties, which set comes next, and Skip, −15 s and +30 s; when the
+  rest runs out it stays up, in a soft amber, counting how far over
+  you've gone until the next set (or Done). Hold a set to record fewer
+  reps or change its weight; the ± buttons change the weight for the
+  sets still to do. Add exercises or sets as you go. An exercise with
+  every set done is marked off and folds down to a thin row with a tick
+  (tap it to open it again) until another set is added; the list stays
+  where it is rather than scrolling to the next. The activity
   notification shows the current exercise's sets as circles, to tap off
-  from the lock screen or another app. Until today's body weight is logged,
-  a reminder at the top offers to log it; once it is, it's marked off like
-  a finished exercise. When saving, the routine can take on today's
-  weights.
+  from the lock screen or another app. Until today's body weight is
+  logged, a reminder at the top offers to log it; once it is, it's
+  marked off like a finished exercise. When saving, the routine can take
+  on today's weights.
 * **Walk, run, hike, bike ride.** GPS tracking on a map, the trail drawn
   behind you so the way back is easy to find, with distance, pace or
   speed, and climb. The pace or speed is how fast you're going now (the GPS's

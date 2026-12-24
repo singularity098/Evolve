@@ -205,7 +205,7 @@ private fun LiftingScreen(store: Store, session: Session, onFinish: () -> Unit) 
                 val current = ei == l.current.toInt()
                 // Every set done: the exercise is marked off, its card darker and everything on it
                 // faded out like a disabled control, until a set is added (or one undone).
-                val finished = rememberSettled(e.sets.isNotEmpty() && e.sets.all { it.done })
+                val finished = e.sets.isNotEmpty() && e.sets.all { it.done }
                 // A finished exercise folds down to a thin row; a tap opens it again (to undo a set).
                 var opened by remember { mutableStateOf(false) }
                 LaunchedEffect(finished) { if (!finished) opened = false }
@@ -953,6 +953,13 @@ private fun BreathScreen(store: Store, session: Session, onFinish: () -> Unit) {
 
 // ------------------------------------------------------------ nerve gliding
 
+/** The title row with a clock of its own, so a tick redraws that and not the glides. */
+@Composable
+private fun NerveBar(store: Store, session: Session, onFinish: () -> Unit) {
+    val now by rememberNow(500)
+    WorkoutBar(store, session, now, onFinish, canPause = false)
+}
+
 /**
  * Nerve gliding: a card a glide, each with its moving figure, where to start and what to do,
  * and a row of set buttons for each side. A glide with both sides done folds down to a thin
@@ -960,14 +967,13 @@ private fun BreathScreen(store: Store, session: Session, onFinish: () -> Unit) {
  */
 @Composable
 private fun NerveScreen(store: Store, session: Session, onFinish: () -> Unit) {
-    val now by rememberNow(500)
     val n = session.nerve ?: return
     val look = LocalLook.current
     val info = remember { glideCatalogue().associateBy { it.id } }
     val caution = remember { glideCaution() }
     val glass = rememberGlassRenderer()
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
-        WorkoutBar(store, session, now, onFinish, canPause = false)
+        NerveBar(store, session, onFinish)
         val done = n.glides.sumOf { (it.leftSets + it.rightSets).toInt() }
         val all = n.glides.sumOf { it.targetSets.toInt() * 2 }
         LinearProgressIndicator(
@@ -990,7 +996,7 @@ private fun NerveScreen(store: Store, session: Session, onFinish: () -> Unit) {
             }
             itemsIndexed(n.glides) { gi, g ->
                 val about = info[g.glide]
-                val finished = rememberSettled(g.leftSets >= g.targetSets && g.rightSets >= g.targetSets)
+                val finished = g.leftSets >= g.targetSets && g.rightSets >= g.targetSets
                 var opened by remember { mutableStateOf(false) }
                 LaunchedEffect(finished) { if (!finished) opened = false }
                 val folded = finished && !opened
