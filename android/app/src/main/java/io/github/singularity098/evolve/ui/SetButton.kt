@@ -5,10 +5,8 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.LocalIndication
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicText
@@ -23,24 +21,21 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
-import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import io.github.singularity098.evolve.core.Contrast
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.launch
-import kotlin.math.PI
 import kotlin.math.sin
 
 /**
@@ -60,141 +55,111 @@ private fun setGreys(next: Boolean): SetGreys {
     return SetGreys(Color.White.copy(alpha = r), Color.White.copy(alpha = n), Color.White.copy(alpha = w))
 }
 
-/** How long the ink takes to spread, to draw back, and for the splash round it to go. */
-private const val INK_MS = 550
-private const val UNDO_MS = 280
-private const val SPLASH_MS = 900
+/** How long a set takes to fill, and to drain when it's undone. */
+private const val POUR_MS = 750
+private const val DRAIN_MS = 280
 
 /**
  * A set's button, with its reps on it: a thin, light grey ring while it's to do (the next set's a
- * little brighter, with a soft wash inside). Marked done, the theme's paint spreads through it like
- * ink from where the finger was (from the middle if it was done some other way, as from the
- * notification) with a small splash round it; undone, it draws back.
+ * little brighter, with a soft wash inside). Marked done, it fills with the theme's paint like a
+ * glass with water; undone, it drains.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun SetButton(reps: UInt, done: Boolean, next: Boolean, size: Dp, onClick: () -> Unit, onLongClick: (() -> Unit)? = null) {
-    val look = LocalLook.current
-    val greys = setGreys(next)
-    val ink = remember { Animatable(if (done) 1f else 0f) }
-    val splash = remember { Animatable(1f) }
-    var shown by remember { mutableStateOf(done) }
+    // How far it has filled. Nothing moves when the button first comes on screen.
+    val water = remember { Animatable(if (done) 1f else 0f) }
     LaunchedEffect(done) {
-        // Nothing moves when the button first comes on screen.
-        if (done == shown) return@LaunchedEffect
-        shown = done
-        if (done) {
-            launch {
-                splash.snapTo(0f)
-                splash.animateTo(1f, tween(SPLASH_MS, easing = LinearEasing))
-            }
-            ink.animateTo(1f, tween((INK_MS * (1 - ink.value)).toInt(), easing = LinearEasing))
-        } else {
-            splash.snapTo(1f)
-            ink.animateTo(0f, tween((UNDO_MS * ink.value).toInt(), easing = LinearEasing))
-        }
+        if (done) water.animateTo(1f, tween((POUR_MS * (1 - water.value)).toInt(), easing = LinearEasing))
+        else water.animateTo(0f, tween((DRAIN_MS * water.value).toInt(), easing = LinearEasing))
     }
-    // Where the finger went down, from the middle, for as long as that's what is being shown.
-    val touches = remember { MutableInteractionSource() }
-    var finger by remember { mutableStateOf<Offset?>(null) }
-    LaunchedEffect(touches) {
-        touches.interactions.collectLatest {
-            if (it is PressInteraction.Press) finger = it.pressPosition
-            if (it is PressInteraction.Release || it is PressInteraction.Cancel) {
-                delay(SPLASH_MS.toLong())
-                finger = null
-            }
-        }
-    }
-    val circle = remember { Path() }
     Box(
         Modifier
             .size(size)
-            .drawBehind { drawSet(ink.value, splash.value, done, finger, look, greys, next, circle) }
             .clip(CircleShape)
-            .combinedClickable(
-                interactionSource = touches,
-                indication = LocalIndication.current,
-                onLongClick = onLongClick,
-                onClick = onClick,
-            )
+            .combinedClickable(onLongClick = onLongClick, onClick = onClick)
             .semantics { stateDescription = if (done) "Done" else "To do" },
         contentAlignment = Alignment.Center,
     ) {
-        BasicText(
-            "$reps",
-            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Normal),
-            color = {
-                // Over the ink it turns dark, as the ink reaches it.
-                val p = ink.value
-                if (p <= 0f) greys.number
-                else lerp(lerp(EvolveBackground, Color.White, 0.85f), EvolveBackground, smoothStep(0.2f, 0.5f, p))
-            },
-        )
+        SetFace(reps, next) { water.value }
     }
 }
 
+/** What a set's button shows, filled as far as [water], 0 to 1. Sizes are for a 48 dp button, scaled with it. */
+@Composable
+private fun BoxScope.SetFace(reps: UInt, next: Boolean, water: () -> Float) {
+    val look = LocalLook.current
+    val greys = setGreys(next)
+    val wet = setGreys(next = true)
+    val style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Normal)
+    val surface = remember { Path() }
+    Box(
+        Modifier.matchParentSize().drawBehind {
+            if (water() >= 1f) return@drawBehind
+            val r = size.minDimension / 2
+            val w = (if (next) 1.2f else 1f) * r / 24f
+            if (next) drawCircle(greys.wash, r)
+            drawCircle(greys.ring, r - w / 2, style = Stroke(w))
+        },
+    )
+    BasicText("$reps", style = style, color = { if (water() > 0f) wet.number else greys.number })
+    // The water covers that number, with a dark one in it: the number changes at the surface, as it rises.
+    Box(
+        Modifier
+            .matchParentSize()
+            .drawWithContent {
+                val p = water()
+                if (p <= 0f) return@drawWithContent
+                val r = size.minDimension / 2
+                val u = r / 24f
+                val full = settle(p)
+                val level = center.y + r - full * (2 * r + 5 * u)
+                // It ripples as it comes in, and is still once it's full.
+                val ripple = 3.2f * u * (1 - p)
+                surface.rewind()
+                surface.moveTo(center.x - r, center.y + r)
+                for (i in 0..WAVE_STEPS) {
+                    val x = 2 * r * i / WAVE_STEPS
+                    surface.lineTo(center.x - r + x, level + sin(x / (7 * u) + p * 9.75f) * ripple)
+                }
+                surface.lineTo(center.x + r, center.y + r)
+                surface.close()
+                val corner = Offset(r, r)
+                // Filled, not clipped, for a smooth edge; the button's own clip rounds it.
+                drawPath(surface, look.paint(center - corner, center + corner))
+                clipPath(surface) {
+                    this@drawWithContent.drawContent()
+                    // A soft light on the glass, near the top.
+                    drawOval(
+                        Brush.verticalGradient(
+                            0f to Color.White.copy(alpha = 0.42f), 1f to Color.White.copy(alpha = 0f),
+                            startY = center.y - r * 0.9f, endY = center.y - r * 0.3f,
+                        ),
+                        topLeft = Offset(center.x - r * 0.62f, center.y - r * 0.9f), size = Size(r * 1.24f, r * 0.56f),
+                    )
+                }
+                drawCircle(look.paintA, r - u / 2, alpha = 0.5f * full, style = Stroke(u))
+            }
+            .clearAndSetSemantics { },
+        contentAlignment = Alignment.Center,
+    ) {
+        BasicText("$reps", style = style.copy(color = EvolveBackground))
+    }
+}
+
+/** How many pieces the water's surface is drawn in. */
+private const val WAVE_STEPS = 16
+
 /**
- * Whether [finished] has been so long enough to have seen the last set's ink spread: a card waits
- * for it before it fades and folds away. True at once for one that comes on screen finished.
+ * Whether [finished] has been so long enough to have seen the last set fill: a card waits for it
+ * before it fades and folds away. True at once for one that comes on screen finished.
  */
 @Composable
 fun rememberSettled(finished: Boolean): Boolean {
     var settled by remember { mutableStateOf(finished) }
     LaunchedEffect(finished) {
-        if (finished && !settled) delay(INK_MS + 150L)
+        if (finished && !settled) delay(POUR_MS.toLong())
         settled = finished
     }
     return finished && settled
-}
-
-/** Sizes are in dp on a 48 dp button, scaled with it. [ink] is how far it has spread, [splash] how far that has gone. */
-private fun DrawScope.drawSet(
-    ink: Float, splash: Float, done: Boolean, finger: Offset?, look: Look, greys: SetGreys, next: Boolean, circle: Path,
-) {
-    val full = size.minDimension / 2
-    val u = full / 24f
-    if (ink < 1f) {
-        if (next) drawCircle(greys.wash, full)
-        val w = (if (next) 1.2f else 1f) * u
-        drawCircle(greys.ring, full - w / 2, style = Stroke(w))
-    }
-    if (ink <= 0f) return
-    val spread = settle(ink)
-    if (done && splash < 1f) {
-        val out = settle(splash)
-        drawCircle(look.paintA, full + 15 * u * out, alpha = 0.75f * (1 - splash), style = Stroke(2.4f * u * (1 - splash)))
-        for (i in 0 until 8) {
-            drawCircle(look.paintA, 1.7f * u * (1 - splash), around(center, full + (4 + 14 * out) * u, i * 45f + 11.5f), alpha = 1 - splash)
-        }
-    }
-    // It swells a little as it fills.
-    val swell = (splash * SPLASH_MS / 420f).coerceAtMost(1f)
-    val r = full * if (done) 1 + 0.1f * sin(swell * PI.toFloat()) * (1 - swell * 0.4f) else 1f
-    val under = Offset(center.x, center.y + 2.5f * u)
-    val reach = r + 4 * u
-    drawCircle(
-        Brush.radialGradient(
-            r * 0.7f / reach to look.paintB.copy(alpha = 0.45f * spread), 1f to look.paintB.copy(alpha = 0f),
-            center = under, radius = reach,
-        ),
-        reach, under,
-    )
-    val corner = Offset(full, full)
-    circle.rewind()
-    circle.addOval(Rect(center, r))
-    clipPath(circle) {
-        val from = finger ?: center
-        drawCircle(look.paint(center - corner, center + corner), full * 2.05f * spread, center + (from - center) * (1 - spread))
-        if (spread > 0.5f) {
-            // Light from the top left, a little shade at the bottom right.
-            drawCircle(
-                Brush.radialGradient(
-                    0f to Color.White.copy(alpha = 0.34f * spread), 0.5f to Color.White.copy(alpha = 0f), 1f to Color(6, 10, 30).copy(alpha = 0.22f * spread),
-                    center = Offset(center.x - 8 * u, center.y - 11 * u), radius = full * 1.7f,
-                ),
-                r,
-            )
-        }
-    }
 }

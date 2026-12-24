@@ -90,9 +90,9 @@ on a GPS activity's map, which takes the drag for itself):
   activity a bar across the top fills as sets are done, and each set is a
   round button showing its reps (a thin light grey ring until it's done,
   the next one a little brighter with a soft wash inside): tap it when
-  done and the theme's paint spreads through it like ink from your
-  finger, and the rest timer starts, with a sound and a buzz when it's
-  over (also with the screen off). The rest panel floats over the bottom
+  done and it fills with the theme's paint like a glass with water, and
+  the rest timer starts, with a sound and a buzz when it's over (also with
+  the screen off). The rest panel floats over the bottom
   of the list: a dial that empties, which set comes next, and Skip,
   −15 s and +30 s; when the rest runs out it stays up, in a soft amber,
   counting how far over you've gone until the next set (or Done). Hold a
