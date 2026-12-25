@@ -15,10 +15,13 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.health.connect.client.PermissionController
+import androidx.health.connect.client.HealthConnectClient
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.singularity098.evolve.ui.EvolveRoot
 import io.github.singularity098.evolve.ui.Host
 import io.github.singularity098.evolve.ui.UpdateCheck
+import kotlinx.coroutines.launch
 
 /**
  * Evolve's one activity: the Compose UI over the engine (which lives in
@@ -66,6 +69,10 @@ class MainActivity : ComponentActivity(), Host {
         if (uri != null && id != null) store.writeGpx(uri, id)
     }
 
+    private val healthPermissions = registerForActivityResult(PermissionController.createRequestPermissionResultContract()) { granted ->
+        store.sleep.answered(granted)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
@@ -75,7 +82,10 @@ class MainActivity : ComponentActivity(), Host {
             notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
         preferFastestRefreshRate()
-        if (savedInstanceState == null) Reminders.startKind(intent)?.let { store.pendingStart.value = it }
+        if (savedInstanceState == null) {
+            Reminders.startKind(intent)?.let { store.pendingStart.value = it }
+            if (SleepSync.asksForReasons(intent)) store.explainSleep.value = true
+        }
         setContent {
             val session by store.session.collectAsStateWithLifecycle()
             val screenOn = session?.keepScreenOn == true
@@ -92,11 +102,13 @@ class MainActivity : ComponentActivity(), Host {
         super.onNewIntent(intent)
         setIntent(intent)
         Reminders.startKind(intent)?.let { store.pendingStart.value = it }
+        if (SleepSync.asksForReasons(intent)) store.explainSleep.value = true
     }
 
     override fun onResume() {
         super.onResume()
         UpdateCheck.checkIfDue(this)
+        store.sleep.sync()
         // A workout under way has its service (and GPS): it may not have
         // been allowed to start while the app was in the background.
         if (store.session.value != null) WorkoutService.start(this)
@@ -120,6 +132,25 @@ class MainActivity : ComponentActivity(), Host {
         } else {
             afterLocation = then
             locationPermission.launch(wanted.toTypedArray())
+        }
+    }
+
+    override fun connectSleep() {
+        store.scope.launch {
+            try {
+                if (store.sleep.status.value == SleepSync.Status.NEEDS_INSTALL) startActivity(SleepSync.installIntent())
+                else healthPermissions.launch(store.sleep.permissions())
+            } catch (_: Exception) {
+                Toast.makeText(this@MainActivity, "Health Connect could not be opened", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    override fun openHealthConnect() {
+        try {
+            startActivity(HealthConnectClient.getHealthConnectManageDataIntent(this))
+        } catch (_: Exception) {
+            Toast.makeText(this, "Health Connect could not be opened", Toast.LENGTH_LONG).show()
         }
     }
 

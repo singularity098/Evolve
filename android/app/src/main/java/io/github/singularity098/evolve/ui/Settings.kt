@@ -40,7 +40,9 @@ import io.github.singularity098.evolve.core.DistanceUnit
 import io.github.singularity098.evolve.core.MapMode
 import io.github.singularity098.evolve.core.OtherAudio
 import io.github.singularity098.evolve.core.WeightUnit
+import io.github.singularity098.evolve.SleepSync
 import io.github.singularity098.evolve.core.formatDuration
+import io.github.singularity098.evolve.core.formatHoursMinutes
 import io.github.singularity098.evolve.core.formatNumber
 import io.github.singularity098.evolve.core.glideCatalogue
 import java.net.URLDecoder
@@ -172,6 +174,23 @@ private fun MainSettings(store: Store, host: Host, open: (SettingsPage) -> Unit)
                     // At least one glide stays on.
                     st.copy(glides = ids.ifEmpty { st.glides })
                 }
+            }
+        }
+
+        item { SectionTitle("Sleep") }
+        item {
+            val status by store.sleep.status.collectAsStateWithLifecycle()
+            NavRow(EvolveIcons.Moon, "Health Connect", sleepStatusText(status)) {
+                when (status) {
+                    SleepSync.Status.CONNECTED -> host.openHealthConnect()
+                    SleepSync.Status.UNAVAILABLE -> {}
+                    else -> host.connectSleep()
+                }
+            }
+        }
+        item {
+            StepRow("Sleep goal", formatHoursMinutes(s.sleepGoalMin.toDouble() * 60), "What the sleep score takes as a full night") { d ->
+                store.updateSettings { it.copy(sleepGoalMin = (it.sleepGoalMin.toInt() + d * 15).coerceIn(240, 720).toUInt()) }
             }
         }
 

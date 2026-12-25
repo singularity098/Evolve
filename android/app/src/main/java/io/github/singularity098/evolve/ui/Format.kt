@@ -66,6 +66,12 @@ fun dateYearLabel(ms: Long): String = DateTimeFormatter.ofPattern("EEE, MMM d, y
 
 fun timeLabel(ms: Long): String = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).format(Instant.ofEpochMilli(ms).atZone(zone))
 
+/** A time of day from minutes after midnight (past 1440: the next day's). */
+fun clockLabel(minutes: Double): String {
+    val m = Math.floorMod(Math.round(minutes), 1440L)
+    return DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).format(java.time.LocalTime.of((m / 60).toInt(), (m % 60).toInt()))
+}
+
 fun shortDate(ms: Long): String = DateTimeFormatter.ofPattern("MMM d").format(Instant.ofEpochMilli(ms).atZone(zone))
 
 fun weight(kg: Double, s: Settings) = formatWeight(kg, s.weightUnit)

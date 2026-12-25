@@ -4,6 +4,7 @@
 //!
 //! * `data.json`: settings, exercises, routines, programs, workouts, weights
 //! * `tracks/<workout id>.json`: each GPS workout's trail
+//! * `sleep.json`: the nights read from Health Connect
 //! * `session.json` and `session-track.ndjson`: the workout under way
 //!
 //! Every change is written at once (to a temporary file, then renamed), so
@@ -25,11 +26,13 @@ pub mod glides;
 pub mod model;
 pub mod seed;
 pub mod session;
+pub mod sleep;
 pub mod stats;
 
 pub use glides::GlideInfo;
 pub use model::*;
 pub use session::*;
+pub use sleep::{SleepNight, SleepScore, SleepScorePart, SleepSession, SleepStage, SleepStageKind};
 pub use stats::*;
 
 uniffi::setup_scaffolding!();
@@ -273,6 +276,7 @@ pub struct ImportResult {
     pub exercises: u32,
     pub routines: u32,
     pub programs: u32,
+    pub sleep: u32,
 }
 
 /// An export: the database with every track in it.
@@ -284,11 +288,15 @@ struct ExportFile {
     db: Database,
     #[serde(default)]
     tracks: HashMap<String, Vec<TrackPoint>>,
+    #[serde(default)]
+    sleep: Vec<SleepSession>,
 }
 
 struct Inner {
     dir: PathBuf,
     db: Database,
+    /// Oldest first.
+    sleep: Vec<SleepSession>,
     session: Option<Session>,
     /// The workout under way's trail.
     track: Vec<TrackPoint>,
@@ -330,6 +338,9 @@ impl Inner {
     fn data_path(&self) -> PathBuf {
         self.dir.join("data.json")
     }
+    fn sleep_path(&self) -> PathBuf {
+        self.dir.join("sleep.json")
+    }
     fn session_path(&self) -> PathBuf {
         self.dir.join("session.json")
     }
@@ -343,6 +354,10 @@ impl Inner {
 
     fn save(&self) -> Result<()> {
         write_atomic(&self.data_path(), &serde_json::to_vec(&self.db)?)
+    }
+
+    fn save_sleep(&self) -> Result<()> {
+        write_atomic(&self.sleep_path(), &serde_json::to_vec(&self.sleep)?)
     }
 
     /// The session has paused itself as of some time back: the trail loses
@@ -421,7 +436,7 @@ impl Engine {
     pub fn new(dir: String) -> Result<Arc<Engine>> {
         let dir = PathBuf::from(dir);
         fs::create_dir_all(dir.join("tracks"))?;
-        let mut inner = Inner { dir, db: Database::default(), session: None, track: vec![] };
+        let mut inner = Inner { dir, db: Database::default(), sleep: vec![], session: None, track: vec![] };
         let data = inner.data_path();
         inner.db = if data.exists() {
             let bytes = fs::read(&data)?;
@@ -443,6 +458,15 @@ impl Engine {
             db
         };
         inner.db.workouts.sort_by(|a, b| b.started_at_ms.cmp(&a.started_at_ms));
+        if let Ok(bytes) = fs::read(inner.sleep_path()) {
+            match serde_json::from_slice(&bytes) {
+                Ok(sleep) => inner.sleep = sleep,
+                // Set aside, and the nights are read from Health Connect again.
+                Err(_) => {
+                    let _ = fs::rename(inner.sleep_path(), inner.dir.join(format!("sleep-unreadable-{}.json", now_ms())));
+                }
+            }
+        }
         if let Ok(bytes) = fs::read(inner.session_path()) {
             inner.session = serde_json::from_slice(&bytes).ok();
             if inner.session.is_some() {
@@ -840,7 +864,35 @@ impl Engine {
     }
 
     pub fn graph(&self, query: GraphQuery) -> GraphSeries {
-        stats::graph(&self.lock().db, &query)
+        let g = self.lock();
+        stats::graph(&g.db, &g.sleep, &query)
+    }
+
+    // -------------------------------------------------------------- sleep
+
+    /// Every night and nap, newest first.
+    pub fn sleep_nights(&self) -> Vec<SleepNight> {
+        let g = self.lock();
+        let mut v = sleep::nights(&g.sleep, g.db.settings.sleep_goal_min);
+        v.reverse();
+        v
+    }
+
+    /// The last night (not nap) recorded.
+    pub fn latest_night(&self) -> Option<SleepNight> {
+        let g = self.lock();
+        sleep::nights(&g.sleep, g.db.settings.sleep_goal_min).into_iter().rev().find(|n| !n.nap)
+    }
+
+    /// Takes in sleep as Health Connect has it now (see [sleep::merge]);
+    /// how many sessions were new or changed.
+    pub fn put_sleep(&self, sessions: Vec<SleepSession>) -> Result<u32> {
+        let mut g = self.lock();
+        let changed = sleep::merge(&mut g.sleep, sessions);
+        if changed > 0 {
+            g.save_sleep()?;
+        }
+        Ok(changed)
     }
 
     /// The calendar's numbers for the workouts that started between the two
@@ -1212,7 +1264,7 @@ impl Engine {
             .collect();
         let mut db = g.db.clone();
         db.version = DB_VERSION;
-        let file = ExportFile { app: "evolve".into(), exported_at_ms: now_ms, db, tracks };
+        let file = ExportFile { app: "evolve".into(), exported_at_ms: now_ms, db, tracks, sleep: g.sleep.clone() };
         Ok(serde_json::to_string_pretty(&file)?)
     }
 
@@ -1224,7 +1276,7 @@ impl Engine {
             return Err(EvolveError::BadData { msg: "This isn't an Evolve export".into() });
         }
         let mut g = self.lock();
-        let mut result = ImportResult { workouts: 0, body_weights: 0, exercises: 0, routines: 0, programs: 0 };
+        let mut result = ImportResult { workouts: 0, body_weights: 0, exercises: 0, routines: 0, programs: 0, sleep: 0 };
         if replace {
             for w in &g.db.workouts {
                 let _ = fs::remove_file(g.track_path(&w.id));
@@ -1243,6 +1295,8 @@ impl Engine {
             db.workouts.sort_by(|a, b| b.started_at_ms.cmp(&a.started_at_ms));
             db.upgrade();
             g.db = db;
+            g.sleep.clear();
+            result.sleep = sleep::merge(&mut g.sleep, file.sleep);
         } else {
             macro_rules! merge {
                 ($field:ident, $count:ident) => {{
@@ -1270,8 +1324,12 @@ impl Engine {
                 result.workouts += 1;
                 g.insert_workout(w);
             }
+            // Only sleep that isn't here in any form.
+            let new: Vec<SleepSession> = file.sleep.into_iter().filter(|s| !g.sleep.iter().any(|h| h.same_sleep(s))).collect();
+            result.sleep = sleep::merge(&mut g.sleep, new);
         }
         g.save()?;
+        g.save_sleep()?;
         Ok(result)
     }
 
@@ -1305,6 +1363,12 @@ impl Engine {
 #[uniffi::export]
 pub fn format_duration(secs: f64) -> String {
     format::duration(secs)
+}
+
+/// "7h 32m".
+#[uniffi::export]
+pub fn format_hours_minutes(secs: f64) -> String {
+    format::hours_minutes(secs)
 }
 
 #[uniffi::export]

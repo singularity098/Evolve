@@ -12,6 +12,16 @@ pub fn duration(secs: f64) -> String {
     }
 }
 
+/// "7h 32m", "48m".
+pub fn hours_minutes(secs: f64) -> String {
+    let m = (secs.max(0.0) / 60.0).round() as u64;
+    if m >= 60 {
+        format!("{}h {}m", m / 60, m % 60)
+    } else {
+        format!("{m}m")
+    }
+}
+
 pub fn weight_value(kg: f64, unit: WeightUnit) -> f64 {
     match unit {
         WeightUnit::Kg => kg,

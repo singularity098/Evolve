@@ -51,7 +51,9 @@ import io.github.singularity098.evolve.core.GraphQuery
 import io.github.singularity098.evolve.core.GraphSeries
 import io.github.singularity098.evolve.core.Metric
 import io.github.singularity098.evolve.core.WorkoutKind
+import io.github.singularity098.evolve.core.ValueFormat
 import io.github.singularity098.evolve.core.formatDuration
+import io.github.singularity098.evolve.core.formatHoursMinutes
 import io.github.singularity098.evolve.core.formatNumber
 import io.github.singularity098.evolve.core.kindIsFitness
 import io.github.singularity098.evolve.core.kindLabel
@@ -62,8 +64,28 @@ private class MetricOption(val label: String, val metric: Metric, val exercise: 
 
 private val Distanced = listOf(WorkoutKind.WALK, WorkoutKind.RUN, WorkoutKind.HIKE, WorkoutKind.BIKE, WorkoutKind.STATIONARY_BIKE)
 
+/** What the Sleep chip offers, in a row of its own. */
+private val SleepOptions = listOf(
+    "Score" to Metric.SLEEP_SCORE,
+    "Time asleep" to Metric.SLEEP_DURATION,
+    "Deep" to Metric.SLEEP_DEEP,
+    "REM" to Metric.SLEEP_REM,
+    "Light" to Metric.SLEEP_LIGHT,
+    "Awake" to Metric.SLEEP_AWAKE,
+    "Times woken" to Metric.SLEEP_AWAKENINGS,
+    "Efficiency" to Metric.SLEEP_EFFICIENCY,
+    "Time in bed" to Metric.SLEEP_IN_BED,
+    "Bedtime" to Metric.SLEEP_BEDTIME,
+    "Wake time" to Metric.SLEEP_WAKE_TIME,
+    "Heart rate" to Metric.SLEEP_HEART_RATE,
+    "Lowest heart rate" to Metric.SLEEP_LOWEST_HEART_RATE,
+    "Blood oxygen" to Metric.SLEEP_BLOOD_OXYGEN,
+    "Breathing rate" to Metric.SLEEP_BREATHING_RATE,
+)
+
 private val Options = listOf(
     MetricOption("Body weight", Metric.BODY_WEIGHT),
+    MetricOption("Sleep", Metric.SLEEP_SCORE),
     MetricOption("Heaviest set", Metric.EXERCISE_MAX_WEIGHT, exercise = true),
     MetricOption("Estimated 1RM", Metric.EXERCISE_ONE_REP_MAX, exercise = true),
     MetricOption("Exercise volume", Metric.EXERCISE_VOLUME, exercise = true),
@@ -92,14 +114,16 @@ fun GraphsScreen(store: Store) {
     var optionIndex by rememberSaveable { mutableStateOf(0) }
     var exerciseId by rememberSaveable { mutableStateOf(library.exercises.firstOrNull()?.id) }
     var kind by rememberSaveable { mutableStateOf<WorkoutKind?>(null) }
+    var sleepIndex by rememberSaveable { mutableStateOf(0) }
     var range by rememberSaveable { mutableStateOf("3M") }
     val option = Options[optionIndex]
+    val sleep = option.metric == Metric.SLEEP_SCORE
     val days = Ranges.first { it.first == range }.second
-    val series = remember(version, library, optionIndex, exerciseId, kind, range) {
+    val series = remember(version, library, optionIndex, sleepIndex, exerciseId, kind, range) {
         val now = System.currentTimeMillis()
         store.engine.graph(
             GraphQuery(
-                metric = option.metric,
+                metric = if (sleep) SleepOptions[sleepIndex].second else option.metric,
                 exerciseId = exerciseId,
                 kinds = listOfNotNull(kind?.takeIf { it in option.kinds }),
                 sinceMs = if (days == 0L) null else now - days * 86_400_000,
@@ -133,6 +157,17 @@ fun GraphsScreen(store: Store) {
                 }
             }
         }
+        if (sleep) {
+            LazyRow(
+                Modifier.padding(top = 8.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                items(SleepOptions.size) { i ->
+                    FilterChip(selected = i == sleepIndex, onClick = { sleepIndex = i }, label = { Text(SleepOptions[i].first) })
+                }
+            }
+        }
         if (option.kinds.isNotEmpty()) {
             LazyRow(
                 Modifier.padding(top = 8.dp),
@@ -154,7 +189,8 @@ fun GraphsScreen(store: Store) {
             Column(Modifier.padding(16.dp)) {
                 Text(series.title, style = MaterialTheme.typography.titleMedium)
                 if (series.points.isEmpty()) {
-                    EmptyMessage(EvolveIcons.Chart, "Nothing to show yet", "Activities and weigh-ins in this time show here as they're saved.")
+                    if (sleep) EmptyMessage(EvolveIcons.Moon, "Nothing to show yet", "Nights in this time show here, if your watch records this. Connect it from Home.")
+                    else EmptyMessage(EvolveIcons.Chart, "Nothing to show yet", "Activities and weigh-ins in this time show here as they're saved.")
                 } else {
                     LineChart(series, Modifier.fillMaxWidth().height(260.dp).padding(top = 12.dp))
                 }
@@ -164,8 +200,16 @@ fun GraphsScreen(store: Store) {
     }
 }
 
-private fun valueText(s: GraphSeries, v: Double): String =
-    if (s.isDuration) formatDuration(v) else formatNumber(v, if (abs(v) >= 100) 0u else 1u)
+private fun valueText(s: GraphSeries, v: Double): String = when (s.format) {
+    ValueFormat.NUMBER -> formatNumber(v, if (abs(v) >= 100) 0u else 1u)
+    ValueFormat.DURATION -> formatDuration(v)
+    ValueFormat.HOURS_MINUTES -> formatHoursMinutes(v)
+    ValueFormat.CLOCK -> clockLabel(v)
+}
+
+/** With its unit, where it has one. */
+private fun fullText(s: GraphSeries, v: Double): String =
+    valueText(s, v) + if (s.format == ValueFormat.NUMBER && s.unit.isNotEmpty()) " ${s.unit}" else ""
 
 @Composable
 private fun Summary(series: GraphSeries) {
@@ -174,11 +218,12 @@ private fun Summary(series: GraphSeries) {
     val lowerBetter = series.unit.startsWith("/")
     val best = if (lowerBetter) pts.minOf { it.value } else pts.maxOf { it.value }
     val change = pts.last().value - pts.first().value
-    val unit = if (series.isDuration) "" else " ${series.unit}"
+    val changeText = if (series.format == ValueFormat.CLOCK) formatHoursMinutes(abs(change) * 60) else valueText(series, abs(change))
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-        Stat(valueText(series, pts.last().value) + unit, "latest", Modifier.weight(1f))
-        Stat(valueText(series, best) + unit, "best", Modifier.weight(1f))
-        Stat((if (change >= 0) "+" else "−") + valueText(series, abs(change)), "change", Modifier.weight(1f))
+        Stat(fullText(series, pts.last().value), "latest", Modifier.weight(1f))
+        if (series.averaged) Stat(fullText(series, pts.map { it.value }.average()), "average", Modifier.weight(1f))
+        else Stat(fullText(series, best), "best", Modifier.weight(1f))
+        Stat((if (change >= 0) "+" else "−") + changeText, "change", Modifier.weight(1f))
     }
 }
 
@@ -202,7 +247,11 @@ private fun LineChart(series: GraphSeries, modifier: Modifier) {
     val pad = (hi - lo) * 0.1
     lo -= pad
     hi += pad
-    val left = 52f
+    // Times of day and hours are wider than numbers: the chart starts clear of them.
+    val left = if (series.format == ValueFormat.NUMBER || series.format == ValueFormat.DURATION) 52f
+    else remember(series) {
+        (0..3).maxOf { measurer.measure(valueText(series, lo + (hi - lo) * it / 3), TextStyle(fontSize = 10.sp)).size.width } + 12f
+    }
     fun xOf(t: Long, w: Float) = left + (if (pts.size == 1) 0.5f else (t - t0).toFloat() / (t1 - t0)) * (w - left - 8f)
     fun yOf(v: Double, h: Float) = (h - 24f) - ((v - lo) / (hi - lo)).toFloat() * (h - 36f)
     fun nearest(x: Float, w: Float): Int = pts.indices.minBy { abs(xOf(pts[it].tMs, w) - x) }
@@ -223,7 +272,8 @@ private fun LineChart(series: GraphSeries, modifier: Modifier) {
             drawLine(grid, Offset(left, y), Offset(w, y), 1f)
             drawText(measurer, valueText(series, v), Offset(0f, y - 14f), style)
         }
-        drawText(measurer, shortDate(t0), Offset(left, h - 14f), style)
+        // Measured first: drawn straight off, it's cut to what's left of the canvas below it.
+        drawText(measurer.measure(shortDate(t0), style), topLeft = Offset(left, h - 14f))
         if (pts.size > 1) {
             val end = measurer.measure(shortDate(t1), style)
             drawText(end, topLeft = Offset(w - end.size.width, h - 14f))
@@ -257,7 +307,7 @@ private fun LineChart(series: GraphSeries, modifier: Modifier) {
             drawCircle(Color.White, 6.dp.toPx(), Offset(x, y))
             drawCircle(look.paintB, 4.dp.toPx(), Offset(x, y))
             val label = measurer.measure(
-                "${valueText(series, p.value)}${if (series.isDuration) "" else " " + series.unit} · ${shortDate(p.tMs)}",
+                "${fullText(series, p.value)} · ${shortDate(p.tMs)}",
                 TextStyle(fontSize = 12.sp, color = textColor),
             )
             val lx = (x - label.size.width / 2).coerceIn(left, w - label.size.width)

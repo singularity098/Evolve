@@ -820,3 +820,160 @@ fn reminders_are_kept_in_the_settings() {
     let old: Reminder = serde_json::from_str(r#"{"id":"x","kind":"breathing","hour":21}"#).unwrap();
     assert_eq!((old.kind, old.hour, old.minute, old.enabled), (WorkoutKind::Breathing, 21, 0, true));
 }
+
+// ------------------------------------------------------------------ sleep
+
+const HOUR: i64 = 3_600_000;
+const MINUTE: i64 = 60_000;
+
+/// A night starting `day` days in at 23:00 UTC: stages given as (kind, minutes).
+fn sleep_of(id: &str, start_ms: i64, stages: &[(SleepStageKind, i64)]) -> SleepSession {
+    let mut at = start_ms;
+    let mut out = vec![];
+    for &(kind, min) in stages {
+        out.push(SleepStage { kind, from_ms: at, to_ms: at + min * MINUTE });
+        at += min * MINUTE;
+    }
+    SleepSession { id: id.into(), source: "ohealth".into(), started_at_ms: start_ms, ended_at_ms: at, stages: out, ..Default::default() }
+}
+
+fn good_night(id: &str, day: i64) -> SleepSession {
+    use SleepStageKind::*;
+    let mut s = sleep_of(id, day * 24 * HOUR + 23 * HOUR, &[(Awake, 5), (Light, 130), (Deep, 90), (Rem, 50), (Awake, 5), (Light, 140), (Rem, 60)]);
+    s.average_heart_rate = Some(55.0);
+    s
+}
+
+fn sleep_query(metric: Metric) -> GraphQuery {
+    GraphQuery { metric, exercise_id: None, kinds: vec![], since_ms: None, utc_offset_min: 0 }
+}
+
+#[test]
+fn a_night_is_measured_and_scored() {
+    let (_d, e) = engine();
+    for day in 0..5 {
+        assert_eq!(e.put_sleep(vec![good_night(&format!("n{day}"), day)]).unwrap(), 1);
+    }
+    let nights = e.sleep_nights();
+    let n = &nights[0];
+    assert_eq!(n.id, "n4");
+    assert_eq!(n.asleep_secs, 470.0 * 60.0);
+    assert_eq!(n.awake_secs, Some(600.0));
+    assert_eq!(n.awakenings, Some(1), "falling asleep isn't waking up");
+    assert_eq!(n.deep_secs, Some(90.0 * 60.0));
+    let score = n.score.as_ref().unwrap();
+    assert_eq!((score.total, score.label.as_str()), (91, "Excellent"), "{score:?}");
+    assert_eq!(score.parts.len(), 6);
+    // The first night has no usual bedtime or heart rate to compare with; the rest still make 100.
+    let first = nights[4].score.as_ref().unwrap();
+    assert_eq!(first.parts.len(), 4);
+    assert!((first.parts.iter().map(|p| p.max_points).sum::<f64>() - 100.0).abs() < 1e-9);
+}
+
+#[test]
+fn a_short_broken_late_night_scores_low() {
+    use SleepStageKind::*;
+    let (_d, e) = engine();
+    for day in 0..4 {
+        e.put_sleep(vec![good_night(&format!("n{day}"), day)]).unwrap();
+    }
+    // To bed at 02:00, three hours later than usual, across midnight.
+    let mut bad = sleep_of("bad", 5 * 24 * HOUR + 2 * HOUR, &[(Light, 90), (Awake, 40), (Light, 80), (Awake, 30), (Rem, 20), (Light, 60)]);
+    bad.average_heart_rate = Some(66.0);
+    e.put_sleep(vec![bad]).unwrap();
+    let n = e.sleep_nights().remove(0);
+    let s = n.score.unwrap();
+    assert!(s.total < 40, "{s:?}");
+    assert_eq!(s.label, "Poor");
+    let regular = s.parts.iter().find(|p| p.name == "Regular bedtime").unwrap();
+    assert_eq!(regular.detail, "3h 0m later than usual");
+}
+
+#[test]
+fn the_same_sleep_is_kept_once() {
+    let (_d, e) = engine();
+    let a = good_night("a", 1);
+    assert_eq!(e.put_sleep(vec![a.clone()]).unwrap(), 1);
+    assert_eq!(e.put_sleep(vec![a.clone()]).unwrap(), 0, "nothing new");
+    // Another app's copy, with the times alone, says less.
+    let copy = SleepSession { id: "copy".into(), source: "fit".into(), stages: vec![], ..a.clone() };
+    assert_eq!(e.put_sleep(vec![copy.clone()]).unwrap(), 0);
+    // The watch's app revises the night under a new id: it replaces the old one, and keeps the heart rate.
+    let mut revised = good_night("a2", 1);
+    revised.stages.pop();
+    revised.ended_at_ms = revised.stages.last().unwrap().to_ms;
+    revised.average_heart_rate = None;
+    assert_eq!(e.put_sleep(vec![revised.clone(), copy.clone()]).unwrap(), 1);
+    assert_eq!(e.put_sleep(vec![copy, revised]).unwrap(), 0, "whichever comes first");
+    let nights = e.sleep_nights();
+    assert_eq!(nights.len(), 1);
+    assert_eq!(nights[0].id, "a2");
+    assert_eq!(nights[0].average_heart_rate, Some(55.0));
+}
+
+#[test]
+fn split_nights_join_and_naps_stand_apart() {
+    use SleepStageKind::*;
+    let (_d, e) = engine();
+    let first = sleep_of("first", 23 * HOUR, &[(Light, 120), (Deep, 60)]);
+    let second = sleep_of("second", first.ended_at_ms + 30 * MINUTE, &[(Light, 120), (Rem, 60)]);
+    let nap = sleep_of("nap", 24 * HOUR + 15 * HOUR, &[(Light, 40)]);
+    e.put_sleep(vec![nap, second, first]).unwrap();
+    let nights = e.sleep_nights();
+    assert_eq!(nights.len(), 2);
+    assert!(nights[0].nap && nights[0].score.is_none());
+    assert_eq!(e.latest_night().unwrap().id, "first");
+    let n = &nights[1];
+    assert!(!n.nap);
+    assert_eq!(n.asleep_secs, 360.0 * 60.0);
+    assert_eq!((n.awake_secs, n.awakenings), (Some(1800.0), Some(1)));
+    assert_eq!(e.graph(sleep_query(Metric::SleepDuration)).points.len(), 1, "naps aren't graphed");
+}
+
+#[test]
+fn sleep_without_stages_still_counts() {
+    let (_d, e) = engine();
+    e.put_sleep(vec![SleepSession { stages: vec![], ..good_night("a", 1) }]).unwrap();
+    let n = e.sleep_nights().remove(0);
+    assert_eq!(n.asleep_secs, 480.0 * 60.0);
+    assert_eq!((n.deep_secs, n.awakenings, n.efficiency), (None, None, None));
+    assert_eq!(n.score.unwrap().parts.len(), 1);
+    assert!(e.graph(sleep_query(Metric::SleepDeep)).points.is_empty());
+}
+
+#[test]
+fn sleep_graphs_read_the_clock_where_it_was_slept() {
+    let (_d, e) = engine();
+    let mut a = good_night("a", 1);
+    a.utc_offset_min = -300; // To bed at 18:00 there.
+    let mut b = good_night("b", 2);
+    b.utc_offset_min = 120; // At 01:00.
+    e.put_sleep(vec![a, b]).unwrap();
+    let g = e.graph(sleep_query(Metric::SleepBedtime));
+    assert_eq!(g.format, ValueFormat::Clock);
+    assert_eq!(g.points.iter().map(|p| p.value).collect::<Vec<_>>(), vec![18.0 * 60.0, 25.0 * 60.0]);
+    let g = e.graph(sleep_query(Metric::SleepWakeTime));
+    assert_eq!(g.points[0].value, 2.0 * 60.0);
+}
+
+#[test]
+fn sleep_is_saved_and_exported() {
+    let (dir, e) = engine();
+    e.put_sleep(vec![good_night("a", 1)]).unwrap();
+    let again = Engine::new(dir.path().to_string_lossy().into()).unwrap();
+    assert_eq!(again.sleep_nights(), e.sleep_nights());
+
+    let json = e.export_json(0).unwrap();
+    let (_d2, other) = engine();
+    assert_eq!(other.import_json(json.clone(), false).unwrap().sleep, 1);
+    assert_eq!(other.import_json(json.clone(), false).unwrap().sleep, 0);
+    assert_eq!(other.import_json(json.clone(), true).unwrap().sleep, 1);
+    assert_eq!(other.sleep_nights(), e.sleep_nights());
+
+    // An export from before sleep still imports.
+    let mut old: serde_json::Value = serde_json::from_str(&json).unwrap();
+    old.as_object_mut().unwrap().remove("sleep");
+    old["settings"].as_object_mut().unwrap().remove("sleep_goal_min");
+    assert_eq!(other.import_json(old.to_string(), false).unwrap().sleep, 0);
+    assert_eq!(other.library().settings.sleep_goal_min, 480);
+}

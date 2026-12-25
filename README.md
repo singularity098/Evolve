@@ -40,6 +40,8 @@ on a GPS activity's map, which takes the drag for itself):
   each); a group comes where its first activity would. Log your body weight
   (any day, active or not), or enter a past activity (*Past activity*:
   by hand, or drawn on a map). Today's activities are listed at the bottom.
+  Last night's sleep has a card near the top, once your watch is connected
+  (see [Sleep](#sleep)).
 * **In progress**: the activity under way (greyed out when there isn't one).
 * **History**: every activity, newest first, filtered by kind or searched by
   name and notes. Tap one for everything about it: the map of a hike (pan
@@ -65,7 +67,9 @@ on a GPS activity's map, which takes the drag for itself):
 * **Graphs**: body weight; for any exercise its heaviest set, estimated
   one-rep max, volume and reps; lifting volume; distance, pace, speed,
   climb, steps and duration (by kind); longest and average breath hold;
-  meditation; activities and minutes per week. Over a month, three, six, a year or all time; tap or
+  meditation; activities and minutes per week; and sleep: the score, time asleep,
+  each stage, times woken, efficiency, bedtime and wake time, heart rate, blood
+  oxygen and breathing rate. Over a month, three, six, a year or all time; tap or
   hold the chart to read a point.
 * **Calendar**: a month, a year or all years. The month marks the days you did
   something by what it was; tap a day to list its activities below. The year is
@@ -76,7 +80,7 @@ on a GPS activity's map, which takes the drag for itself):
   library, the weigh-in log; reminders (a notification at a time you set, on
   the days you pick, for any activity: tap it and that activity starts); keeping the screen on, sounds (and whether
   other apps' music is left alone, turned down or paused while one plays),
-  vibration and the default rest; the breathing counts; units; the map
+  vibration and the default rest; the breathing counts; the sleep goal; units; the map
   (light, dark or automatic, and the offline radius); the backup folder;
   the look (one of twelve themes, Lotus by default, and a contrast level:
   Standard, High or Maximum, for brighter text and plainer edges, whatever
@@ -182,6 +186,30 @@ The screen can be kept on during activities (a setting, and the sun button
 in each activity changes it just for that one). An activity carries on in the
 background with a notification, and survives the app being closed.
 
+### Sleep
+
+Evolve reads the sleep a watch records from
+[Health Connect](https://developer.android.com/health-and-fitness/health-connect),
+where the watch's own app puts it: OHealth for a OnePlus Watch, or any other
+app that writes sleep there. Allow OHealth to write sleep in Health Connect,
+then tap the sleep card on Home and **Connect**. New nights are read whenever
+Evolve is opened (once the watch has synced with its app). Evolve only reads:
+it never writes to Health Connect, and the nights stay on the phone and in
+your exports.
+
+The card opens last night in full: a chart of its stages, how long each
+lasted, times woken, efficiency, and the heart rate, blood oxygen and
+breathing rate if the watch shares them. Every night (and nap) is listed
+below; tap one to see it. Without the older-data permission Health Connect
+gives the 30 days before it was connected.
+
+The **sleep score** is Evolve's own, out of 100. OnePlus doesn't publish how
+OHealth's is worked out, so this one weighs the same kinds of things: time
+asleep against your goal (35, the goal is a setting), deep sleep (20), REM
+(15), unbroken sleep (15), a regular bedtime (10) and the heart rate against
+your usual (5). Whatever the watch doesn't give is left out and the rest
+make up the 100. It's a guide, not medical advice.
+
 ### Maps
 
 Maps are [MapLibre](https://maplibre.org) with
@@ -212,7 +240,7 @@ downloading).
 
 *Settings → Your data*: choose a folder, then **Export now** writes
 everything (settings, the exercise library, routines, programs, every
-activity with its GPS track, and every weigh-in) to one gzipped JSON file
+activity with its GPS track, every weigh-in and every night's sleep) to one gzipped JSON file
 there (`.json.gz`). **Export after every activity** does it automatically
 as soon as an activity is saved, keeping the last ten (a setting). **Import**
 merges an export (adding what isn't here yet) or replaces everything with

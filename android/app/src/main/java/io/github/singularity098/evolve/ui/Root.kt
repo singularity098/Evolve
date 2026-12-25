@@ -67,6 +67,9 @@ interface Host {
      * [steps], asks for the pedometer too (the activity goes ahead without it if refused).
      */
     fun withLocation(steps: Boolean, then: () -> Unit)
+    /** Asks for access to the sleep in Health Connect (or for Health Connect itself, where it's missing). */
+    fun connectSleep()
+    fun openHealthConnect()
     fun pickExportFolder()
     fun pickImport(replace: Boolean)
     fun saveGpx(workoutId: String, name: String)
@@ -217,6 +220,8 @@ fun EvolveRoot(store: Store, host: Host) {
             }
         }
         LastCrash()
+        val explain by store.explainSleep.collectAsStateWithLifecycle()
+        if (explain) SleepReasons { store.explainSleep.value = false }
     }
 }
 

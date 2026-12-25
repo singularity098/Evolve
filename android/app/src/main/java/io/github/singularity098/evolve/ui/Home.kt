@@ -96,6 +96,7 @@ fun HomeScreen(store: Store, host: Host) {
     var manual by remember { mutableStateOf<WorkoutKind?>(null) }
     var sortMenu by remember { mutableStateOf(false) }
     var arranging by remember { mutableStateOf(false) }
+    var sleepOpen by rememberSaveable { mutableStateOf(false) }
     var pastMenu by remember { mutableStateOf(false) }
 
     val today = LocalDate.now()
@@ -137,7 +138,13 @@ fun HomeScreen(store: Store, host: Host) {
     LaunchedEffect(pendingStart) {
         val k = pendingStart ?: return@LaunchedEffect
         store.pendingStart.value = null
+        sleepOpen = false
         pick(k)
+    }
+
+    if (sleepOpen) {
+        SleepScreen(store, host, onClose = { sleepOpen = false })
+        return
     }
 
     if (drawing) {
@@ -184,6 +191,7 @@ fun HomeScreen(store: Store, host: Host) {
                 }
             }
         }
+        item(span = { GridItemSpan(2) }) { SleepCard(store, version, s.sleepGoalMin) { sleepOpen = true } }
         session?.let { live ->
             item(span = { GridItemSpan(2) }) {
                 Panel(Modifier.fillMaxWidth(), onClick = { store.say("Swipe or tap In progress below") }) {

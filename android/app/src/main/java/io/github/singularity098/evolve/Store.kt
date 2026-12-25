@@ -72,6 +72,11 @@ class Store(private val context: Context) {
     /** A workout to show in the History tab (after saving one, or from the calendar). */
     val showWorkout = MutableSharedFlow<String>(extraBufferCapacity = 4)
 
+    /** Sleep, from Health Connect. */
+    val sleep = SleepSync(context, this)
+    /** Health Connect asked what its data is used for: a dialog says. */
+    val explainSleep = MutableStateFlow(false)
+
     val settings: Settings get() = _library.value.settings
 
     fun say(text: String) {
@@ -283,7 +288,7 @@ class Store(private val context: Context) {
             }
             refresh()
             if (r != null) {
-                say("Imported ${r.workouts} activities, ${r.bodyWeights} weigh-ins, ${r.routines} routines, ${r.programs} programs")
+                say("Imported ${r.workouts} activities, ${r.bodyWeights} weigh-ins, ${r.routines} routines, ${r.programs} programs, ${r.sleep} nights of sleep")
             }
         }
     }

@@ -223,6 +223,8 @@ pub struct Settings {
     pub collapsed_groups: Vec<ActivityGroup>,
     /// Notifications at set times, each to start an activity.
     pub reminders: Vec<Reminder>,
+    /// How long a full night's sleep is, for the sleep score.
+    pub sleep_goal_min: u32,
 }
 
 /// A notification at a time of day, on some days of the week, that starts
@@ -324,6 +326,7 @@ impl Default for Settings {
             glides: crate::glides::catalogue().into_iter().map(|g| g.id).collect(),
             collapsed_groups: vec![],
             reminders: vec![],
+            sleep_goal_min: 480,
         }
     }
 }

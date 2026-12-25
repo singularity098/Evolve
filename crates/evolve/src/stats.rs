@@ -3,6 +3,7 @@
 
 use crate::format::{distance_label, distance_value, unit_label, weight_value};
 use crate::model::*;
+use crate::sleep::SleepSession;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
 pub enum Metric {
@@ -29,6 +30,35 @@ pub enum Metric {
     MeditationMinutes,
     WorkoutsPerWeek,
     MinutesPerWeek,
+    /// The Sleep* metrics: a value a night (see [crate::sleep]).
+    SleepScore,
+    SleepDuration,
+    SleepInBed,
+    SleepDeep,
+    SleepRem,
+    SleepLight,
+    SleepAwake,
+    SleepAwakenings,
+    SleepEfficiency,
+    SleepBedtime,
+    SleepWakeTime,
+    SleepHeartRate,
+    SleepLowestHeartRate,
+    SleepBloodOxygen,
+    SleepBreathingRate,
+}
+
+/// How a series' values are written.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum ValueFormat {
+    /// A number, with the series' unit.
+    Number,
+    /// Seconds, as m:ss.
+    Duration,
+    /// Seconds, as 7h 32m.
+    HoursMinutes,
+    /// A time of day: minutes after midnight, past 1440 for the next day's early hours.
+    Clock,
 }
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
@@ -56,8 +86,9 @@ pub struct GraphPoint {
 pub struct GraphSeries {
     pub title: String,
     pub unit: String,
-    /// Values are times in seconds, to show as m:ss.
-    pub is_duration: bool,
+    pub format: ValueFormat,
+    /// The average says more than the best (sleep: longer or later isn't simply better).
+    pub averaged: bool,
     pub points: Vec<GraphPoint>,
 }
 
@@ -134,7 +165,7 @@ pub fn group_kinds(ordered: &[WorkoutKind]) -> Vec<KindGroup> {
     groups
 }
 
-pub fn graph(db: &Database, q: &GraphQuery) -> GraphSeries {
+pub fn graph(db: &Database, sleep: &[SleepSession], q: &GraphQuery) -> GraphSeries {
     let s = &db.settings;
     let wu = s.weight_unit;
     let du = s.distance_unit;
@@ -163,7 +194,7 @@ pub fn graph(db: &Database, q: &GraphQuery) -> GraphSeries {
     let distance_kinds = |k: WorkoutKind| k.uses_gps() || k == WorkoutKind::StationaryBike;
     let ex = q.exercise_id.clone().unwrap_or_default();
     let ex_name = db.exercises.iter().find(|e| e.id == ex).map(|e| e.name.clone()).unwrap_or_default();
-    let series = |title: String, unit: &str, points: Vec<GraphPoint>| GraphSeries { title, unit: unit.into(), is_duration: false, points };
+    let series = |title: String, unit: &str, points: Vec<GraphPoint>| GraphSeries { title, unit: unit.into(), format: ValueFormat::Number, averaged: false, points };
     match q.metric {
         Metric::BodyWeight => {
             let mut pts: Vec<GraphPoint> = db
@@ -221,7 +252,8 @@ pub fn graph(db: &Database, q: &GraphQuery) -> GraphSeries {
         Metric::Pace => GraphSeries {
             title: "Pace".into(),
             unit: format!("/{}", distance_label(du)),
-            is_duration: true,
+            format: ValueFormat::Duration,
+            averaged: false,
             points: per_workout(&|w| {
                 if !kind_ok(w, &|k| matches!(k, WorkoutKind::Walk | WorkoutKind::Run | WorkoutKind::Hike)) {
                     return None;
@@ -266,13 +298,15 @@ pub fn graph(db: &Database, q: &GraphQuery) -> GraphSeries {
         Metric::BreathMaxHold => GraphSeries {
             title: "Longest breath hold".into(),
             unit: String::new(),
-            is_duration: true,
+            format: ValueFormat::Duration,
+            averaged: false,
             points: per_workout(&|w| w.breath.as_ref().and_then(|b| b.rounds.iter().map(|r| r.hold_secs).reduce(f64::max))),
         },
         Metric::BreathAverageHold => GraphSeries {
             title: "Average breath hold".into(),
             unit: String::new(),
-            is_duration: true,
+            format: ValueFormat::Duration,
+            averaged: false,
             points: per_workout(&|w| {
                 let b = w.breath.as_ref()?;
                 (!b.rounds.is_empty()).then(|| b.rounds.iter().map(|r| r.hold_secs).sum::<f64>() / b.rounds.len() as f64)
@@ -317,6 +351,21 @@ pub fn graph(db: &Database, q: &GraphQuery) -> GraphSeries {
                 series("Minutes per week".into(), "min", pts)
             }
         }
+        Metric::SleepScore
+        | Metric::SleepDuration
+        | Metric::SleepInBed
+        | Metric::SleepDeep
+        | Metric::SleepRem
+        | Metric::SleepLight
+        | Metric::SleepAwake
+        | Metric::SleepAwakenings
+        | Metric::SleepEfficiency
+        | Metric::SleepBedtime
+        | Metric::SleepWakeTime
+        | Metric::SleepHeartRate
+        | Metric::SleepLowestHeartRate
+        | Metric::SleepBloodOxygen
+        | Metric::SleepBreathingRate => crate::sleep::graph(sleep, s.sleep_goal_min, q.metric, since),
     }
 }
 

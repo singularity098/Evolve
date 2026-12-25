@@ -119,6 +119,8 @@ dependencies {
     implementation "androidx.lifecycle:lifecycle-runtime-ktx:2.8.7"
     implementation "androidx.lifecycle:lifecycle-runtime-compose:2.8.7"
     implementation "org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0"
+    // Sleep, from the watch's app. 1.1.0-rc01 and later need platform 36 and a newer Gradle plugin.
+    implementation "androidx.health.connect:connect-client:1.1.0-beta01"
     // UniFFI's Kotlin bindings call the Rust library through JNA.
     implementation "net.java.dev.jna:jna:5.15.0@aar"
     // Maps for GPS workouts: MapLibre with OpenFreeMap's free vector tiles.
