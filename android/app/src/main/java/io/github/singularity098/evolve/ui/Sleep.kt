@@ -211,6 +211,13 @@ private fun NightPanel(n: SleepNight) {
             }
             if (n.stages.isNotEmpty()) {
                 NightChart(n, Modifier.fillMaxWidth().height(170.dp))
+                if (n.stages.none { it.kind != SleepStageKind.AWAKE && it.kind != SleepStageKind.ASLEEP }) {
+                    Text(
+                        "Your watch's app didn't share how deep this sleep was, only when you were asleep.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
                 StageTotals(n)
             }
             Row(Modifier.fillMaxWidth()) {
@@ -231,14 +238,21 @@ private fun NightPanel(n: SleepNight) {
     }
 }
 
-/** The night from left to right, each stage on its own level. */
+/** The levels of a night's chart: all the depths if the watch told any apart, so a night without deep sleep shows it. */
+private fun chartLevels(n: SleepNight): List<SleepStageKind> {
+    val kinds = n.stages.map { it.kind }.toSet()
+    val staged = kinds.any { it != SleepStageKind.AWAKE && it != SleepStageKind.ASLEEP }
+    return StageOrder.filter { it == SleepStageKind.AWAKE || it in kinds || (staged && it != SleepStageKind.ASLEEP) }
+}
+
+/** The night from left to right, hanging from the top: the deeper the sleep, the deeper it goes. */
 @Composable
 private fun NightChart(n: SleepNight, modifier: Modifier) {
     val look = LocalLook.current
     val measurer = rememberTextMeasurer()
     val style = TextStyle(fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
     val grid = MaterialTheme.colorScheme.outlineVariant
-    val levels = StageOrder.filter { k -> n.stages.any { it.kind == k } }
+    val levels = remember(n) { chartLevels(n) }
     Canvas(modifier.semantics { contentDescription = "The night's sleep stages, ${nightTimes(n)}" }) {
         val names = levels.map { measurer.measure(stageLabel(it), style) }
         val left = names.maxOf { it.size.width } + 10.dp.toPx()
@@ -251,15 +265,22 @@ private fun NightChart(n: SleepNight, modifier: Modifier) {
             drawLine(grid, Offset(left, yOf(k)), Offset(size.width, yOf(k)), 1f)
             drawText(names[i], topLeft = Offset(0f, yOf(k) - names[i].size.height / 2f))
         }
-        n.stages.zipWithNext { a, b ->
-            if (a.toMs == b.fromMs) drawLine(grid, Offset(xOf(b.fromMs), yOf(a.kind)), Offset(xOf(b.fromMs), yOf(b.kind)), 1.dp.toPx())
-        }
-        val thick = row * 0.56f
+        val edge = 3.dp.toPx()
         n.stages.forEach { s ->
             val x = xOf(s.fromMs)
             val w = (xOf(s.toMs) - x).coerceAtLeast(1.5.dp.toPx())
-            val round = minOf(w / 2, 4.dp.toPx())
-            drawRoundRect(look.stageColor(s.kind), Offset(x, yOf(s.kind) - thick / 2), Size(w, thick), CornerRadius(round, round))
+            val y = yOf(s.kind)
+            val color = look.stageColor(s.kind)
+            drawRect(color.copy(alpha = color.alpha * 0.45f), Offset(x, 0f), Size(w, y))
+            drawRect(color, Offset(x, y - edge / 2), Size(w, edge))
+        }
+        // The way down and back up, joining the stages into one line.
+        n.stages.zipWithNext { a, b ->
+            if (a.toMs == b.fromMs && a.kind != b.kind) {
+                val deeper = if (yOf(a.kind) > yOf(b.kind)) a.kind else b.kind
+                val x = xOf(b.fromMs)
+                drawLine(look.stageColor(deeper), Offset(x, yOf(a.kind)), Offset(x, yOf(b.kind)), 1.5.dp.toPx())
+            }
         }
         val from = measurer.measure(clockLabel(n.startedAtMs / 60_000.0 + n.utcOffsetMin), style)
         val to = measurer.measure(clockLabel(n.endedAtMs / 60_000.0 + n.utcOffsetMin), style)

@@ -197,7 +197,8 @@ Evolve is opened (once the watch has synced with its app). Evolve only reads:
 it never writes to Health Connect, and the nights stay on the phone and in
 your exports.
 
-The card opens last night in full: a chart of its stages, how long each
+The card opens last night in full: a chart that sinks with your sleep (awake
+at the top, then REM, light and deep at the bottom), how long each stage
 lasted, times woken, efficiency, and the heart rate, blood oxygen and
 breathing rate if the watch shares them. Every night (and nap) is listed
 below; tap one to see it. Without the older-data permission Health Connect
