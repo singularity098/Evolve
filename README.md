@@ -203,6 +203,12 @@ breathing rate if the watch shares them. Every night (and nap) is listed
 below; tap one to see it. Without the older-data permission Health Connect
 gives the 30 days before it was connected.
 
+Sleep in two parts is one night: up for an hour or less, or, once you've
+slept two hours, up for as long as five hours and asleep again before noon.
+The time up counts as awake (though not as in bed). One long time awake is
+pointed out under unbroken sleep in the score, and an hour of it leaves that
+part no points.
+
 The **sleep score** is Evolve's own, out of 100. OnePlus doesn't publish how
 OHealth's is worked out, so this one weighs the same kinds of things: time
 asleep against your goal (35, the goal is a setting), deep sleep (20), REM

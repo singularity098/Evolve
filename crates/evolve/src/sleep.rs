@@ -85,7 +85,8 @@ pub struct SleepNight {
     pub nap: bool,
     pub in_bed_secs: f64,
     pub asleep_secs: f64,
-    /// These are None when the watch didn't give stages.
+    /// These are None when the watch didn't give stages. Awake counts a long
+    /// time up between two sleeps too, which `in_bed_secs` leaves out.
     pub awake_secs: Option<f64>,
     pub light_secs: Option<f64>,
     pub deep_secs: Option<f64>,
@@ -190,6 +191,21 @@ pub fn merge(have: &mut Vec<SleepSession>, incoming: Vec<SleepSession>) -> u32 {
 
 /// Up for less than this, then asleep again: one night, not two.
 const SAME_NIGHT_GAP: i64 = 60 * MIN;
+/// Up for longer, but back to sleep the same morning: still that night (see [back_to_sleep]).
+const LONGEST_BREAK: i64 = 5 * 60 * MIN;
+/// Slept at least this long before a long break; less is a doze before bed, not a night begun.
+const NIGHT_BEGUN: i64 = 120 * MIN;
+
+/// Whether `next` carries on the night of `parts` after a long time up: woken
+/// after 10 pm, and asleep again before noon.
+fn back_to_sleep(parts: &[SleepSession], next: &SleepSession) -> bool {
+    let woke = parts[parts.len() - 1].ended_at_ms;
+    let at_night = |t: i64| (clock_min(t, next.utc_offset_min) - 22.0 * 60.0).rem_euclid(1440.0) < 14.0 * 60.0;
+    next.started_at_ms - woke <= LONGEST_BREAK
+        && parts.iter().map(|p| p.ended_at_ms - p.started_at_ms).sum::<i64>() >= NIGHT_BEGUN
+        && at_night(woke)
+        && at_night(next.started_at_ms)
+}
 
 /// Sessions of one night (in order, by the same app), as one.
 fn join(parts: &[SleepSession]) -> SleepSession {
@@ -234,9 +250,14 @@ fn wake_day(n: &SleepNight) -> i64 {
     (n.ended_at_ms + n.utc_offset_min as i64 * MIN).div_euclid(DAY)
 }
 
-fn night(s: SleepSession) -> SleepNight {
+/// The night made of `parts` (see [join]).
+fn night(parts: &[SleepSession]) -> SleepNight {
     use SleepStageKind::*;
-    let in_bed = (s.ended_at_ms - s.started_at_ms) as f64 / 1000.0;
+    let s = join(parts);
+    let span = (s.ended_at_ms - s.started_at_ms) as f64 / 1000.0;
+    // A long break was spent up: awake, but not in bed.
+    let up = parts.windows(2).map(|w| w[1].started_at_ms - w[0].ended_at_ms).filter(|g| *g > SAME_NIGHT_GAP).sum::<i64>() as f64 / 1000.0;
+    let in_bed = span - up;
     let total = |k: SleepStageKind| s.stages.iter().filter(|x| x.kind == k).map(|x| x.to_ms - x.from_ms).sum::<i64>() as f64 / 1000.0;
     let (light, deep, rem, plain) = (total(Light), total(Deep), total(Rem), total(Asleep));
     let slept = light + deep + rem + plain;
@@ -253,7 +274,7 @@ fn night(s: SleepSession) -> SleepNight {
         nap: false,
         in_bed_secs: in_bed,
         asleep_secs: asleep,
-        awake_secs: wakes.then_some(in_bed - asleep),
+        awake_secs: wakes.then_some(span - asleep),
         light_secs: split.then_some(light),
         deep_secs: split.then_some(deep),
         rem_secs: split.then_some(rem),
@@ -278,11 +299,16 @@ pub fn nights(sessions: &[SleepSession], goal_min: u32) -> Vec<SleepNight> {
     let mut groups: Vec<Vec<SleepSession>> = vec![];
     for s in sessions {
         match groups.last_mut() {
-            Some(g) if g[0].source == s.source && s.started_at_ms - g.last().unwrap().ended_at_ms <= SAME_NIGHT_GAP => g.push(s.clone()),
+            Some(g)
+                if g[0].source == s.source
+                    && (s.started_at_ms - g.last().unwrap().ended_at_ms <= SAME_NIGHT_GAP || back_to_sleep(g, s)) =>
+            {
+                g.push(s.clone())
+            }
             _ => groups.push(vec![s.clone()]),
         }
     }
-    let mut out: Vec<SleepNight> = groups.iter().map(|g| night(join(g))).collect();
+    let mut out: Vec<SleepNight> = groups.iter().map(|g| night(g)).collect();
     for i in 0..out.len() {
         let n = &out[i];
         let day = wake_day(n);
@@ -324,6 +350,15 @@ const UNBROKEN_POINTS: f64 = 15.0;
 const REGULAR_POINTS: f64 = 10.0;
 const HEART_POINTS: f64 = 5.0;
 
+/// One time awake as long as this is pointed out in the score.
+const LONG_WAKE_SECS: f64 = 45.0 * 60.0;
+
+/// The longest time awake between falling asleep and the last waking.
+fn longest_wake_secs(n: &SleepNight) -> f64 {
+    let asleep: Vec<&SleepStage> = n.stages.iter().filter(|s| s.kind != SleepStageKind::Awake).collect();
+    asleep.windows(2).map(|w| w[1].from_ms - w[0].to_ms).max().unwrap_or(0) as f64 / 1000.0
+}
+
 fn score(n: &SleepNight, before: &[SleepNight], goal_min: u32) -> SleepScore {
     let usual: Vec<&SleepNight> = before
         .iter()
@@ -348,11 +383,16 @@ fn score(n: &SleepNight, before: &[SleepNight], goal_min: u32) -> SleepScore {
         parts.push(("REM sleep", format!("{rem:.0}% of sleep"), ramp(rem, 5.0, 25.0), REM_POINTS));
     }
     if let (Some(awake), Some(times)) = (n.awake_after_sleep_secs, n.awakenings) {
-        let f = 0.65 * ramp(awake / 60.0, 60.0, 5.0) + 0.35 * ramp(times as f64, 8.0, 0.0);
+        let longest = longest_wake_secs(n);
+        // One long time awake breaks a night however few the wakings: an hour leaves nothing.
+        let f = (0.65 * ramp(awake / 60.0, 60.0, 5.0) + 0.35 * ramp(times as f64, 8.0, 0.0)) * ramp(longest / 60.0, 60.0, 30.0);
+        let time = |secs: f64| if secs < 3600.0 { format!("{:.0} min", secs / 60.0) } else { crate::format::hours_minutes(secs) };
         let detail = match times {
             0 => "slept through".to_string(),
-            1 => format!("woke once, {:.0} min", awake / 60.0),
-            _ => format!("woke {times} times, {:.0} min", awake / 60.0),
+            1 if longest >= LONG_WAKE_SECS => format!("long wake: {}", time(longest)),
+            1 => format!("woke once, {}", time(awake)),
+            _ if longest >= LONG_WAKE_SECS => format!("long wake: {} (woke {times} times, {} in all)", time(longest), time(awake)),
+            _ => format!("woke {times} times, {}", time(awake)),
         };
         parts.push(("Unbroken sleep", detail, f, UNBROKEN_POINTS));
     }
@@ -407,7 +447,7 @@ pub fn graph(sessions: &[SleepSession], goal_min: u32, metric: Metric, since_ms:
         Metric::SleepDeep => ("Deep sleep", "", HoursMinutes, |n| n.deep_secs),
         Metric::SleepRem => ("REM sleep", "", HoursMinutes, |n| n.rem_secs),
         Metric::SleepLight => ("Light sleep", "", HoursMinutes, |n| n.light_secs),
-        Metric::SleepAwake => ("Time awake in bed", "", HoursMinutes, |n| n.awake_secs),
+        Metric::SleepAwake => ("Time awake", "", HoursMinutes, |n| n.awake_secs),
         Metric::SleepAwakenings => ("Times woken", "times", Number, |n| n.awakenings.map(|a| a as f64)),
         Metric::SleepEfficiency => ("Sleep efficiency", "%", Number, |n| n.efficiency),
         // Counted on past midnight, from noon to noon, so 11 pm and 1 am are two hours apart.

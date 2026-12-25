@@ -931,6 +931,38 @@ fn split_nights_join_and_naps_stand_apart() {
 }
 
 #[test]
+fn going_back_to_sleep_in_the_morning_is_the_same_night() {
+    use SleepStageKind::*;
+    let (_d, e) = engine();
+    let main = sleep_of("main", 24 * HOUR, &[(Light, 180), (Deep, 80), (Rem, 70)]);
+    let later = sleep_of("later", main.ended_at_ms + 150 * MINUTE, &[(Light, 60)]);
+    e.put_sleep(vec![main.clone()]).unwrap();
+    let before = e.sleep_nights().remove(0).score.unwrap();
+    e.put_sleep(vec![later]).unwrap();
+    let nights = e.sleep_nights();
+    assert_eq!(nights.len(), 1);
+    let n = &nights[0];
+    assert_eq!(n.asleep_secs, 390.0 * 60.0);
+    assert_eq!(n.awake_secs, Some(150.0 * 60.0));
+    assert_eq!(n.in_bed_secs, 390.0 * 60.0, "up isn't in bed");
+    let score = n.score.as_ref().unwrap();
+    let part = |s: &evolve::SleepScore, name: &str| s.parts.iter().find(|p| p.name == name).unwrap().clone();
+    assert!(part(score, "Time asleep").points > part(&before, "Time asleep").points);
+    let unbroken = part(score, "Unbroken sleep");
+    assert_eq!(unbroken.points, 0.0);
+    assert!(unbroken.detail.starts_with("long wake: 2h 30m"), "{}", unbroken.detail);
+
+    // An evening doze isn't the start of the night, nor an afternoon nap its end.
+    let (_d, e) = engine();
+    let doze = sleep_of("doze", 21 * HOUR, &[(Light, 75)]);
+    let main = sleep_of("main", 24 * HOUR + 30 * MINUTE, &[(Light, 300), (Deep, 180)]);
+    let nap = sleep_of("nap", main.ended_at_ms + 4 * HOUR, &[(Light, 60)]);
+    e.put_sleep(vec![doze, main, nap]).unwrap();
+    assert_eq!(e.sleep_nights().iter().filter(|n| n.nap).count(), 1, "the nap; the doze ended the day before");
+    assert_eq!(e.sleep_nights().len(), 3);
+}
+
+#[test]
 fn sleep_without_stages_still_counts() {
     let (_d, e) = engine();
     e.put_sleep(vec![SleepSession { stages: vec![], ..good_night("a", 1) }]).unwrap();
