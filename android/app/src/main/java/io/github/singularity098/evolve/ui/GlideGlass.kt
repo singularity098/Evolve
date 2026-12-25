@@ -27,8 +27,6 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.Executors
 import kotlin.math.max
-import kotlin.math.min
-import kotlin.math.roundToInt
 
 // The nerve glides' body, drawn as glass with OpenGL, or in outline on a phone that can't.
 
@@ -81,35 +79,24 @@ internal fun rememberGlassRenderer(): GlassRenderer {
 }
 
 /**
- * How finely the glass is drawn, and how often: what this phone can do without the rest of the
- * screen feeling it. It's soft, so up to a point fewer pixels look the same. It starts low, goes up
- * while there's time to spare and comes down when there isn't, and is remembered while the app runs.
+ * How often the glass is drawn: sixty times a second, or thirty where that would take too much of
+ * the phone's time. Always at the screen's own resolution: drawn any coarser it looks blurry (owner,
+ * 2026-12-25). Remembered while the app runs.
  */
 internal object GlassPace {
-    private const val FINEST = 0.66f
-    private const val COARSEST = 0.36f
-
     /** What drawing may take out of a sixtieth of a second, and how many pictures to judge by. */
-    private const val BUDGET_MS = 8f
+    private const val BUDGET_MS = 12f
     private const val JUDGED = 10
-
-    /** The share of the screen's own resolution. */
-    @Volatile var quality = 0.5f
-        private set
 
     /** At least this long from one picture to the next: sixty a second, or thirty. */
     @Volatile var gapMs = 15L
         private set
 
-    private var finest = FINEST
     private var total = 0f
     private var count = 0
 
     /** A screen has opened: the first pictures are slow whatever the phone, so they don't count. */
-    fun opened() {
-        finest = FINEST
-        again(-5)
-    }
+    fun opened() = again(-5)
 
     /** The pictures of one moment took [ms] to draw. */
     fun drew(ms: Float) {
@@ -117,18 +104,8 @@ internal object GlassPace {
         total += ms
         if (count < JUDGED) return
         val mean = total / count
-        val allowed = if (gapMs > 20) BUDGET_MS * 2 else BUDGET_MS
-        when {
-            mean > allowed && quality > COARSEST -> {
-                quality = max(COARSEST, quality * 0.8f)
-                finest = quality
-            }
-            mean > allowed -> gapMs = 30L
-            mean < BUDGET_MS * 0.4f && gapMs > 20 -> gapMs = 15L
-            mean < allowed * 0.55f && quality < finest -> quality = min(finest, quality * 1.2f)
-            else -> return again(0)
-        }
-        again(-2)
+        if (mean > BUDGET_MS) gapMs = 30L else if (mean < BUDGET_MS / 2) gapMs = 15L
+        again(0)
     }
 
     private fun again(from: Int) {
@@ -180,14 +157,12 @@ internal class GlassRenderer {
             glow[i * 2] = d dot camera.right
             glow[i * 2 + 1] = d dot camera.up
         }
-        val pw = (w * GlassPace.quality).roundToInt().coerceAtLeast(1)
-        val ph = (h * GlassPace.quality).roundToInt().coerceAtLeast(1)
         // The system can take the graphics context away: once more with a new one before giving up.
         repeat(2) {
             try {
                 val g = gl ?: GlassGl().also { gl = it }
                 val from = System.nanoTime()
-                val picture = g.draw(body, camera, glow, line, look, into.next(pw, ph)).asImageBitmap()
+                val picture = g.draw(body, camera, glow, line, look, into.next(w, h)).asImageBitmap()
                 GlassPace.drew((System.nanoTime() - from) / 1e6f * max(1, showing))
                 return picture
             } catch (e: IllegalStateException) {
