@@ -166,9 +166,16 @@ on a GPS activity's map, which takes the drag for itself):
 * **Meditation.** A quiet countdown, a fine ring round a lotus that slowly
   opens and closes, with a singing bowl at the end; or enter a session done
   elsewhere afterwards.
-* **Breathing.** Breath-hold rounds: breathe deeply 40 times (an optional
-  pacing guide, a globe of level lines that fills with light and empties
-  with each breath), tap, breathe out fully and hold while a stopwatch runs;
+* **Breathing.** Four kinds to choose from. *Equal breathing* (4 seconds in, 4
+  out, 7 cycles), *box breathing* (in, hold, out, hold, 4 seconds each, 4
+  cycles) and *4-7-8 breathing* (in 4, hold 7, out 8, 4 cycles) are paced for
+  you: the globe fills and empties, each step is counted down with a soft note
+  (high for in, low for out), and a bowl sounds at the end. The cycles, and the
+  seconds of the first two, are settings.
+  *Breath holds* go on for as many rounds as you like: breathe deeply 40
+  times (an optional pacing guide, a globe of level lines that fills with
+  light and empties with each breath), tap, breathe out fully and hold while a
+  stopwatch runs;
   tap when you must breathe, take a full recovery breath and hold it for 10
   seconds; then the next round begins. The counts are settings (the pace in
   tenths of a second, 2.5 s a breath by default), and the Graphs tab tracks

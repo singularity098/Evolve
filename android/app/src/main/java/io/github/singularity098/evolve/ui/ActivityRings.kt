@@ -21,7 +21,6 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.lerp
-import io.github.singularity098.evolve.core.BreathSession
 import io.github.singularity098.evolve.core.FlatStep
 import io.github.singularity098.evolve.core.Intensity
 import kotlin.math.PI
@@ -80,24 +79,28 @@ fun RestDial(left: () -> Float, over: Boolean, overTint: Color, clock: () -> Lon
 
 // ------------------------------------------------------------------ breath
 
+/** How full the breath is by the pacing guide [ms] into breathing: with no pace set, about half. */
+fun guidedFill(ms: Long, paceSecs: Double): Float {
+    val paceMs = (paceSecs * 1000).toLong()
+    return if (paceMs > 0) 0.5f - 0.5f * cos(TURN * (ms.coerceAtLeast(0L) % paceMs) / paceMs) else 0.55f
+}
+
 /** Level lines in the breath. */
 private const val LEVELS = 31
 
 /**
  * The breath as a round stack of level lines that lights up from the bottom as you breathe in and
- * dims from the top as you breathe out, the lines near the surface rippling. With no pace set it
- * stays about half full.
+ * dims from the top as you breathe out, the lines near the surface rippling. [fill] is how full it
+ * is, 0 to 1, at a time of [clock]'s.
  */
 @Composable
-fun BreathStrata(b: BreathSession, look: Look, modifier: Modifier) {
-    val frameNow by rememberFrameNow()
+fun BreathStrata(startedMs: Long, clock: () -> Long, fill: (Long) -> Float, look: Look, modifier: Modifier) {
     val line = remember { Path() }
     val dark = MaterialTheme.colorScheme.background
     Canvas(modifier) {
-        val ms = (frameNow - b.phaseStartedMs).coerceAtLeast(0L)
-        val paceMs = (b.paceSecs * 1000).toLong()
-        val k = if (paceMs > 0) 0.5f - 0.5f * cos(TURN * (ms % paceMs) / paceMs) else 0.55f
-        val t = ms / 1000f
+        val now = clock()
+        val k = fill(now)
+        val t = (now - startedMs).coerceAtLeast(0L) / 1000f
         val u = size.minDimension / 300f
         val r = 147 * u
         val level = center.y + r - (0.08f + 0.84f * k) * 2 * r

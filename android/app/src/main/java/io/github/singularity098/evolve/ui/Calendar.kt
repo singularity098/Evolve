@@ -475,7 +475,7 @@ private fun kindHeadline(k: KindTotal, p: PeriodSummary, s: Settings): String {
         WorkoutKind.LIFTING -> if (p.liftingVolumeKg > 0) "Lifted ${formatWeight(p.liftingVolumeKg, s.weightUnit)}" else "Weights"
         WorkoutKind.MEDITATION -> "Meditated ${longTime(k.secs)}"
         WorkoutKind.NERVE_GLIDE -> "Nerve gliding"
-        WorkoutKind.BREATHING -> if (p.breathRounds > 0u) "Breathed ${p.breathRounds} ${if (p.breathRounds == 1u) "round" else "rounds"}" else "Breathing"
+        WorkoutKind.BREATHING -> "Breathing"
     }
 }
 
@@ -484,6 +484,8 @@ private fun kindDetail(k: KindTotal, p: PeriodSummary, s: Settings): String = bu
     add(if (k.count == 1u) "once" else "${k.count} times")
     if (k.kind != WorkoutKind.MEDITATION) add(longTime(k.secs))
     if (k.kind == WorkoutKind.LIFTING && p.sets > 0u) add("${p.sets} sets, %,d reps".format(p.reps.toLong()))
+    // Its own number, not the whole of the breathing: the paced kinds have no rounds.
+    if (k.kind == WorkoutKind.BREATHING && p.breathRounds > 0u) add("${p.breathRounds} hold ${if (p.breathRounds == 1u) "round" else "rounds"}")
     if (k.elevationGainM > 0) add("${formatElevation(k.elevationGainM, s.distanceUnit)} up")
     if (k.steps > 0u) add("%,d steps".format(k.steps.toLong()))
     if (k.count > 1u && k.distanceM > 0) add("${distance(k.distanceM / k.count.toDouble(), s.distanceUnit)} each")

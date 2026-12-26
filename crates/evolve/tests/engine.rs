@@ -243,7 +243,7 @@ fn interval_program() {
 #[test]
 fn breathing_rounds() {
     let (_d, e) = engine();
-    e.start_breathing(0).unwrap();
+    e.start_breathing(BreathMode::Holds, 0).unwrap();
     e.breath_advance(120_000).unwrap(); // done breathing: hold
     e.breath_advance(210_000).unwrap(); // 90 s hold
     let st = e.breath_status(215_000).unwrap();
@@ -254,6 +254,61 @@ fn breathing_rounds() {
     let id = e.finish_session(300_000, "".into(), "".into(), None, false).unwrap();
     let w = e.workout(id).unwrap();
     assert_eq!(w.breath.unwrap().rounds[0].hold_secs, 90.0);
+}
+
+#[test]
+fn paced_breathing() {
+    let (_d, e) = engine();
+    // Box: 4 s a side, 4 cycles.
+    e.start_breathing(BreathMode::Box, 0).unwrap();
+    let at = |t: i64| e.paced_breath_status(t).unwrap();
+    assert_eq!((at(0).movement, at(0).cycle, at(0).cycles), (BreathMove::In, 1, 4));
+    assert_eq!((at(5_000).movement, at(5_000).step_remaining_ms, at(5_000).fill), (BreathMove::HoldFull, 3_000, 1.0));
+    assert_eq!((at(9_000).movement, at(12_000).movement), (BreathMove::Out, BreathMove::HoldEmpty));
+    assert_eq!((at(16_000).cycle, at(16_000).index), (2, 4));
+    // It stops with the activity's clock.
+    e.pause(17_000).unwrap();
+    assert_eq!(at(60_000).step_remaining_ms, 3_000);
+    e.resume(60_000).unwrap();
+    assert!(!at(43_000 + 63_999).finished);
+    assert!(at(43_000 + 64_000).finished);
+    // The button for breath holds does nothing here.
+    assert!(e.breath_advance(61_000).unwrap().breath.unwrap().rounds.is_empty());
+    let id = e.finish_session(200_000, "".into(), "".into(), None, false).unwrap();
+    let w = e.workout(id).unwrap();
+    assert_eq!((w.name.as_str(), w.duration_secs), ("Box breathing", 64.0));
+    let b = w.breath.unwrap();
+    assert_eq!((b.mode, b.cycles, b.cycles_total, b.rounds.len()), (BreathMode::Box, 4, 4, 0));
+
+    // Equal: 4 s each way, 7 cycles; ended early, only whole cycles count.
+    e.start_breathing(BreathMode::Equal, 0).unwrap();
+    assert_eq!(e.paced_breath_status(0).unwrap().total_ms, 56_000);
+    let id = e.finish_session(20_000, "".into(), "".into(), None, false).unwrap();
+    let w = e.workout(id).unwrap();
+    assert_eq!((w.duration_secs, w.breath.unwrap().cycles), (20.0, 2));
+
+    // 4-7-8, 4 cycles.
+    e.start_breathing(BreathMode::FourSevenEight, 0).unwrap();
+    let st = e.paced_breath_status(11_000).unwrap();
+    assert_eq!((st.movement, st.step_remaining_ms, st.total_ms), (BreathMove::Out, 8_000, 76_000));
+    e.discard_session().unwrap();
+
+    e.start_breathing(BreathMode::Holds, 0).unwrap();
+    assert!(e.paced_breath_status(0).is_none());
+}
+
+#[test]
+fn breathing_from_before_the_kinds_is_breath_holds() {
+    let b: BreathLog = serde_json::from_str(r#"{"rounds":[{"breaths":40,"hold_secs":90.0,"recovery_secs":10}]}"#).unwrap();
+    assert_eq!((b.mode, b.rounds.len()), (BreathMode::Holds, 1));
+    let s: BreathSession = serde_json::from_str(
+        r#"{"phase":"hold","phase_started_ms":5,"round":1,"rounds":[],"target_breaths":40,"recovery_secs":10,"pace_secs":2.5}"#,
+    )
+    .unwrap();
+    assert_eq!(s.mode, BreathMode::Holds);
+    let s: Settings = serde_json::from_str("{}").unwrap();
+    assert_eq!((s.breath_equal_secs, s.breath_equal_cycles, s.breath_box_secs, s.breath_box_cycles), (4, 7, 4, 4));
+    assert_eq!(s.breath_four_seven_eight_cycles, 4);
 }
 
 #[test]

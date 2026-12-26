@@ -63,6 +63,8 @@ import kotlinx.coroutines.delay
 import io.github.singularity098.evolve.core.WorkoutKind
 import io.github.singularity098.evolve.core.formatDistance
 import io.github.singularity098.evolve.core.formatDuration
+import io.github.singularity098.evolve.core.BreathMode
+import io.github.singularity098.evolve.core.breathModeLabel
 import io.github.singularity098.evolve.core.formatElevation
 import io.github.singularity098.evolve.core.formatNumber
 import io.github.singularity098.evolve.core.kindIsFitness
@@ -370,8 +372,12 @@ private fun WorkoutDetail(
                             Stat("${n.glides.sumOf { (it.leftSets + it.rightSets).toInt() }}", "sets", Modifier.weight(1f))
                         }
                         w.breath?.let { b ->
-                            Stat("${b.rounds.size}", "rounds", Modifier.weight(1f))
-                            Stat(formatDuration(b.rounds.maxOfOrNull { it.holdSecs } ?: 0.0), "best hold", Modifier.weight(1f))
+                            if (b.mode == BreathMode.HOLDS) {
+                                Stat("${b.rounds.size}", "rounds", Modifier.weight(1f))
+                                Stat(formatDuration(b.rounds.maxOfOrNull { it.holdSecs } ?: 0.0), "best hold", Modifier.weight(1f))
+                            } else {
+                                Stat("${b.cycles}", if (b.cycles == 1u) "cycle" else "cycles", Modifier.weight(1f))
+                            }
                         }
                     }
                 }
@@ -438,7 +444,18 @@ private fun WorkoutDetail(
                     }
                 }
             }
-            w.breath?.let { b ->
+            w.breath?.takeIf { it.mode != BreathMode.HOLDS }?.let { b ->
+                Panel(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(14.dp)) {
+                        Text(breathModeLabel(b.mode), style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            "${breathPattern(b.steps)}\n${b.cycles} of ${b.cyclesTotal} cycles",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+            w.breath?.takeIf { it.mode == BreathMode.HOLDS }?.let { b ->
                 val best = b.rounds.maxOfOrNull { it.holdSecs }?.coerceAtLeast(1.0) ?: 1.0
                 val look = LocalLook.current
                 Panel(Modifier.fillMaxWidth()) {

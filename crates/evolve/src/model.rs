@@ -192,6 +192,14 @@ pub struct Settings {
     /// becomes 2.5 s, once.
     #[serde(default)]
     pub breath_pace_revised: bool,
+    /// Equal breathing: seconds in and out, and cycles.
+    pub breath_equal_secs: u32,
+    pub breath_equal_cycles: u32,
+    /// Box breathing: seconds a side, and cycles.
+    pub breath_box_secs: u32,
+    pub breath_box_cycles: u32,
+    /// 4-7-8 breathing: cycles (its seconds are its name).
+    pub breath_four_seven_eight_cycles: u32,
     pub meditation_minutes: u32,
     pub sounds: bool,
     pub vibrate: bool,
@@ -309,6 +317,11 @@ impl Default for Settings {
             breath_recovery_secs: 10,
             breath_pace_secs: 2.5,
             breath_pace_revised: true,
+            breath_equal_secs: 4,
+            breath_equal_cycles: 7,
+            breath_box_secs: 4,
+            breath_box_cycles: 4,
+            breath_four_seven_eight_cycles: 4,
             meditation_minutes: 10,
             sounds: true,
             vibrate: true,
@@ -472,7 +485,85 @@ pub struct BreathRound {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, uniffi::Record)]
 pub struct BreathLog {
+    /// Breath holds only: empty for the paced kinds.
     pub rounds: Vec<BreathRound>,
+    #[serde(default)]
+    pub mode: BreathMode,
+    /// The paced kinds: cycles finished, of `cycles_total`.
+    #[serde(default)]
+    pub cycles: u32,
+    #[serde(default)]
+    pub cycles_total: u32,
+    /// The paced kinds: what each cycle was.
+    #[serde(default)]
+    pub steps: Vec<BreathStep>,
+}
+
+/// The kinds of breathing activity.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, uniffi::Enum)]
+#[serde(rename_all = "snake_case")]
+pub enum BreathMode {
+    /// Deep breaths, then a hold for as long as you can: as many rounds as
+    /// you like. The only kind there was at first, so what older files hold.
+    #[default]
+    Holds,
+    /// In and out for the same time.
+    Equal,
+    /// In, hold, out, hold, all for the same time.
+    Box,
+    /// In for 4 s, hold for 7, out for 8.
+    FourSevenEight,
+}
+
+impl BreathMode {
+    pub fn label(self) -> &'static str {
+        match self {
+            BreathMode::Holds => "Breath holds",
+            BreathMode::Equal => "Equal breathing",
+            BreathMode::Box => "Box breathing",
+            BreathMode::FourSevenEight => "4-7-8 breathing",
+        }
+    }
+
+    /// One cycle's steps (none for breath holds, which aren't paced).
+    pub fn steps(self, s: &Settings) -> Vec<BreathStep> {
+        use BreathMove::*;
+        let step = |movement, secs: u32| BreathStep { movement, secs: secs.max(1) };
+        match self {
+            BreathMode::Holds => vec![],
+            BreathMode::Equal => [In, Out].map(|m| step(m, s.breath_equal_secs)).to_vec(),
+            BreathMode::Box => [In, HoldFull, Out, HoldEmpty].map(|m| step(m, s.breath_box_secs)).to_vec(),
+            BreathMode::FourSevenEight => vec![step(In, 4), step(HoldFull, 7), step(Out, 8)],
+        }
+    }
+
+    /// How many cycles it goes on for (0 for breath holds).
+    pub fn cycles(self, s: &Settings) -> u32 {
+        match self {
+            BreathMode::Holds => 0,
+            BreathMode::Equal => s.breath_equal_cycles.max(1),
+            BreathMode::Box => s.breath_box_cycles.max(1),
+            BreathMode::FourSevenEight => s.breath_four_seven_eight_cycles.max(1),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, uniffi::Enum)]
+#[serde(rename_all = "snake_case")]
+pub enum BreathMove {
+    In,
+    /// Held after breathing in.
+    HoldFull,
+    Out,
+    /// Held after breathing out.
+    HoldEmpty,
+}
+
+/// One part of a paced breath.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, uniffi::Record)]
+pub struct BreathStep {
+    pub movement: BreathMove,
+    pub secs: u32,
 }
 
 /// One nerve glide: sets done on each side, of `target_sets`.

@@ -109,7 +109,7 @@ private fun MainSettings(store: Store, host: Host, open: (SettingsPage) -> Unit)
                 store.updateSettings { it.copy(keepScreenOn = on) }
             }
         }
-        item { SwitchRow("Sounds", "Rest over, each interval, the meditation and breathing bowl.", s.sounds) { on -> store.updateSettings { it.copy(sounds = on) } } }
+        item { SwitchRow("Sounds", "Rest over, each interval, each breathing step, the meditation and breathing bowl.", s.sounds) { on -> store.updateSettings { it.copy(sounds = on) } } }
         if (s.sounds) {
             item {
                 Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
@@ -138,7 +138,7 @@ private fun MainSettings(store: Store, host: Host, open: (SettingsPage) -> Unit)
             }
         }
 
-        item { SectionTitle("Breathing") }
+        item { SectionTitle("Breath holds") }
         item {
             StepRow("Breaths per round", "${s.breathCount}") { d ->
                 store.updateSettings { it.copy(breathCount = (it.breathCount.toInt() + d * 5).coerceIn(5, 100).toUInt()) }
@@ -153,6 +153,33 @@ private fun MainSettings(store: Store, host: Host, open: (SettingsPage) -> Unit)
             StepRow("Pacing guide", if (s.breathPaceSecs <= 0) "Off" else "${formatNumber(s.breathPaceSecs, 1u)} s", "Seconds per breath for the filling vessel") { d ->
                 // Tenths of a second, so the pace can match your own breathing closely.
                 store.updateSettings { it.copy(breathPaceSecs = (Math.round((it.breathPaceSecs + d * 0.1) * 10) / 10.0).coerceIn(0.0, 10.0)) }
+            }
+        }
+
+        item { SectionTitle("Paced breathing") }
+        item {
+            StepRow("Equal breathing", "${s.breathEqualSecs} s", "In, then out") { d ->
+                store.updateSettings { it.copy(breathEqualSecs = (it.breathEqualSecs.toInt() + d).coerceIn(2, 15).toUInt()) }
+            }
+        }
+        item {
+            StepRow("Equal breathing cycles", "${s.breathEqualCycles}") { d ->
+                store.updateSettings { it.copy(breathEqualCycles = (it.breathEqualCycles.toInt() + d).coerceIn(1, 60).toUInt()) }
+            }
+        }
+        item {
+            StepRow("Box breathing", "${s.breathBoxSecs} s", "In, hold, out, hold") { d ->
+                store.updateSettings { it.copy(breathBoxSecs = (it.breathBoxSecs.toInt() + d).coerceIn(2, 15).toUInt()) }
+            }
+        }
+        item {
+            StepRow("Box breathing cycles", "${s.breathBoxCycles}") { d ->
+                store.updateSettings { it.copy(breathBoxCycles = (it.breathBoxCycles.toInt() + d).coerceIn(1, 60).toUInt()) }
+            }
+        }
+        item {
+            StepRow("4-7-8 breathing cycles", "${s.breathFourSevenEightCycles}", "In 4 s, hold 7 s, out 8 s") { d ->
+                store.updateSettings { it.copy(breathFourSevenEightCycles = (it.breathFourSevenEightCycles.toInt() + d).coerceIn(1, 60).toUInt()) }
             }
         }
 

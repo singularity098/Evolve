@@ -47,6 +47,12 @@ import io.github.singularity098.evolve.core.WorkoutKind
 import io.github.singularity098.evolve.core.distanceToM
 import io.github.singularity098.evolve.core.formatDuration
 import io.github.singularity098.evolve.core.kindLabel
+import io.github.singularity098.evolve.core.BreathMode
+import io.github.singularity098.evolve.core.BreathMove
+import io.github.singularity098.evolve.core.BreathStep
+import io.github.singularity098.evolve.core.breathModeCycles
+import io.github.singularity098.evolve.core.breathModeLabel
+import io.github.singularity098.evolve.core.breathModeSteps
 import io.github.singularity098.evolve.core.programTotalSecs
 import io.github.singularity098.evolve.core.weightToKg
 import kotlinx.coroutines.launch
@@ -114,14 +120,15 @@ fun StartSheet(store: Store, kind: WorkoutKind, onManual: () -> Unit, onClose: (
                 IconBadge(kindIcon(kind))
                 Text(kindLabel(kind), Modifier.padding(start = 12.dp), style = MaterialTheme.typography.headlineSmall)
             }
-            val now = System.currentTimeMillis()
+            // Read as the activity starts, not when the sheet opened: the clock runs from then.
+            fun now() = System.currentTimeMillis()
             when (kind) {
                 WorkoutKind.LIFTING -> {
                     SectionTitle("Routines")
                     if (lib.routines.isEmpty()) Hint("No routines yet: design them in Settings → Routines.")
                     lib.routines.forEach { r ->
                         ListItem(
-                            modifier = Modifier.clickable { go { startLifting(r.id, now) } },
+                            modifier = Modifier.clickable { go { startLifting(r.id, now()) } },
                             colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                             leadingContent = { PaintedIcon(EvolveIcons.Dumbbell, Modifier.size(24.dp)) },
                             headlineContent = { Text(r.name) },
@@ -133,7 +140,7 @@ fun StartSheet(store: Store, kind: WorkoutKind, onManual: () -> Unit, onClose: (
                     }
                     HorizontalDivider(Modifier.padding(vertical = 8.dp))
                     ListItem(
-                        modifier = Modifier.clickable { go { startLifting(null, now) } },
+                        modifier = Modifier.clickable { go { startLifting(null, now()) } },
                         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                         leadingContent = { PaintedIcon(EvolveIcons.Plus, Modifier.size(24.dp)) },
                         headlineContent = { Text("Empty activity") },
@@ -144,7 +151,7 @@ fun StartSheet(store: Store, kind: WorkoutKind, onManual: () -> Unit, onClose: (
                     var minutes by remember { mutableIntStateOf(30) }
                     SectionTitle("Simple")
                     ListItem(
-                        modifier = Modifier.clickable { go { startTimer(kind, TimerMode.STOPWATCH, null, 0u, now) } },
+                        modifier = Modifier.clickable { go { startTimer(kind, TimerMode.STOPWATCH, null, 0u, now()) } },
                         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                         leadingContent = { PaintedIcon(EvolveIcons.Timer, Modifier.size(24.dp)) },
                         headlineContent = { Text("Free ride") },
@@ -160,14 +167,14 @@ fun StartSheet(store: Store, kind: WorkoutKind, onManual: () -> Unit, onClose: (
                             }
                         },
                         trailingContent = {
-                            Button(onClick = { go { startTimer(kind, TimerMode.COUNTDOWN, null, (minutes * 60).toUInt(), now) } }) { Text("Start") }
+                            Button(onClick = { go { startTimer(kind, TimerMode.COUNTDOWN, null, (minutes * 60).toUInt(), now()) } }) { Text("Start") }
                         },
                     )
                     SectionTitle("Interval programs")
                     if (lib.programs.isEmpty()) Hint("Design interval programs in Settings → Interval programs.")
                     lib.programs.forEach { p ->
                         ListItem(
-                            modifier = Modifier.clickable { go { startTimer(kind, TimerMode.PROGRAM, p.id, 0u, now) } },
+                            modifier = Modifier.clickable { go { startTimer(kind, TimerMode.PROGRAM, p.id, 0u, now()) } },
                             colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                             leadingContent = { PaintedIcon(EvolveIcons.Pulse, Modifier.size(24.dp)) },
                             headlineContent = { Text(p.name) },
@@ -192,18 +199,50 @@ fun StartSheet(store: Store, kind: WorkoutKind, onManual: () -> Unit, onClose: (
                     Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                         Stepper("$minutes min", { d -> minutes = (minutes + d).coerceIn(1, 180) }, "Minutes", 72.dp)
                         Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End) {
-                            Button(onClick = { go { startMeditation((minutes * 60).toUInt(), now) } }) { Text("Begin") }
+                            Button(onClick = { go { startMeditation((minutes * 60).toUInt(), now()) } }) { Text("Begin") }
                         }
                     }
                     TextButton(onClick = onManual, modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp)) {
                         Text("Already meditated? Enter the time")
                     }
                 }
+                WorkoutKind.BREATHING -> {
+                    BreathMode.entries.forEach { m ->
+                        ListItem(
+                            modifier = Modifier.clickable { go { startBreathing(m, now()) } },
+                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                            leadingContent = { PaintedIcon(if (m == BreathMode.HOLDS) EvolveIcons.Timer else EvolveIcons.Wind, Modifier.size(24.dp)) },
+                            headlineContent = { Text(breathModeLabel(m)) },
+                            supportingContent = {
+                                Text(
+                                    if (m == BreathMode.HOLDS) "${s.breathCount} deep breaths, then hold: as many rounds as you like"
+                                    else {
+                                        val steps = breathModeSteps(m, s)
+                                        val cycles = breathModeCycles(m, s)
+                                        val total = steps.sumOf { it.secs.toInt() } * cycles.toInt()
+                                        "${breathPattern(steps)}\n$cycles ${if (cycles == 1u) "cycle" else "cycles"} · ${formatDuration(total.toDouble())}"
+                                    },
+                                )
+                            },
+                        )
+                    }
+                    Hint("Change the seconds and cycles in Settings.", Modifier.padding(top = 8.dp))
+                }
                 else -> {}
             }
         }
     }
 }
+
+/** "In 4 s · hold 7 s · out 8 s". */
+fun breathPattern(steps: List<BreathStep>): String = steps.joinToString(" · ") {
+    val what = when (it.movement) {
+        BreathMove.IN -> "in"
+        BreathMove.OUT -> "out"
+        BreathMove.HOLD_FULL, BreathMove.HOLD_EMPTY -> "hold"
+    }
+    "$what ${it.secs} s"
+}.replaceFirstChar { it.uppercase() }
 
 @Composable
 fun BodyWeightDialog(store: Store, onClose: () -> Unit) {

@@ -80,7 +80,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.singularity098.evolve.Store
+import io.github.singularity098.evolve.core.BreathMode
+import io.github.singularity098.evolve.core.BreathMove
 import io.github.singularity098.evolve.core.BreathPhase
+import io.github.singularity098.evolve.core.breathModeLabel
 import io.github.singularity098.evolve.core.FlatStep
 import io.github.singularity098.evolve.core.Session
 import io.github.singularity098.evolve.core.TimerMode
@@ -109,7 +112,9 @@ fun InProgressScreen(store: Store, session: Session) {
         kindUsesGps(session.kind) -> GpsScreen(store, session) { finishing = true }
         session.timer != null -> TimerScreen(store, session) { finishing = true }
         session.meditation != null -> MeditationScreen(store, session) { finishing = true }
-        session.breath != null -> BreathScreen(store, session) { finishing = true }
+        session.breath != null ->
+            if (session.breath?.mode == BreathMode.HOLDS) BreathScreen(store, session) { finishing = true }
+            else PacedBreathScreen(store, session) { finishing = true }
         session.nerve != null -> NerveScreen(store, session) { finishing = true }
     }
     if (finishing) FinishDialog(store, session, onClose = { finishing = false })
@@ -130,7 +135,8 @@ private fun WorkoutBar(store: Store, session: Session, now: Long, onFinish: () -
     ) {
         IconBadge(kindIcon(session.kind), 40.dp)
         Column(Modifier.padding(start = 12.dp).weight(1f)) {
-            Text(kindLabel(session.kind), style = MaterialTheme.typography.titleMedium)
+            val paced = session.breath?.mode?.takeIf { it != BreathMode.HOLDS }
+            Text(paced?.let { breathModeLabel(it) } ?: kindLabel(session.kind), style = MaterialTheme.typography.titleMedium)
             Text(
                 (if (paused) "Paused · " else "") + stopwatch(elapsedMs(session, now)),
                 style = MaterialTheme.typography.bodyMedium,
@@ -889,7 +895,8 @@ private fun BreathScreen(store: Store, session: Session, onFinish: () -> Unit) {
             when (st.phase) {
                 BreathPhase.BREATHING -> {
                     val p = st.breathProgress.toFloat()
-                    BreathStrata(b, look, Modifier.size(side))
+                    val frame = rememberFrameNow()
+                    BreathStrata(b.phaseStartedMs, { frame.value }, { guidedFill(it - b.phaseStartedMs, b.paceSecs) }, look, Modifier.size(side))
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         val shadow = Shadow(MaterialTheme.colorScheme.background, blurRadius = with(LocalDensity.current) { 14.dp.toPx() })
                         val small = MaterialTheme.typography.headlineMedium.copy(color = Color.White, shadow = shadow)
@@ -948,6 +955,70 @@ private fun BreathScreen(store: Store, session: Session, onFinish: () -> Unit) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+    }
+}
+
+/** Equal, box and 4-7-8 breathing: the globe fills and empties, each step counted down. */
+@Composable
+private fun PacedBreathScreen(store: Store, session: Session, onFinish: () -> Unit) {
+    val now by rememberNow(50)
+    val st = remember(now, session) { store.engine.pacedBreathStatus(now) } ?: return
+    val look = LocalLook.current
+    val paused = session.pausedAtMs != null
+
+    Column(Modifier.fillMaxSize().statusBarsPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
+        WorkoutBar(store, session, now, onFinish, canPause = !st.finished)
+        Text(
+            if (st.finished) "${st.cycles} ${if (st.cycles == 1u) "CYCLE" else "CYCLES"}" else "CYCLE ${st.cycle} OF ${st.cycles}",
+            Modifier.padding(top = 8.dp),
+            style = MaterialTheme.typography.labelLarge,
+            letterSpacing = 2.sp,
+            color = look.accent,
+        )
+        BoxWithConstraints(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+            val side = minOf(maxWidth, maxHeight) * 0.8f
+            val frame = rememberFrameNow(running = !paused && !st.finished)
+            BreathStrata(
+                session.startedAtMs,
+                { frame.value },
+                { store.engine.pacedBreathStatus(it)?.fill?.toFloat() ?: 0f },
+                look,
+                Modifier.size(side),
+            )
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                val shadow = Shadow(MaterialTheme.colorScheme.background, blurRadius = with(LocalDensity.current) { 14.dp.toPx() })
+                val small = MaterialTheme.typography.headlineMedium.copy(color = Color.White, shadow = shadow)
+                if (st.finished) {
+                    Text("Complete", style = small)
+                } else {
+                    Text(
+                        when (st.movement) {
+                            BreathMove.IN -> "In"
+                            BreathMove.OUT -> "Out"
+                            BreathMove.HOLD_FULL, BreathMove.HOLD_EMPTY -> "Hold"
+                        },
+                        style = small,
+                    )
+                    Text(
+                        "${(st.stepRemainingMs + 999) / 1000}",
+                        style = MaterialTheme.typography.displayLarge.copy(color = Color.White, shadow = shadow),
+                    )
+                }
+            }
+        }
+        Text(
+            if (st.finished) "Rest here as long as you like, then Finish." else "${countdown(st.totalMs - elapsedMs(session, now))} left",
+            Modifier.padding(horizontal = 32.dp),
+            textAlign = TextAlign.Center,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(
+            "Never practise in water, or while driving. Change the counts in Settings.",
+            Modifier.padding(start = 32.dp, end = 32.dp, top = 12.dp, bottom = 24.dp),
+            textAlign = TextAlign.Center,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 

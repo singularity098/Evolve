@@ -205,6 +205,10 @@ pub fn headline(w: &Workout, s: &Settings) -> String {
             }
         }
         WorkoutKind::Meditation => dur,
+        WorkoutKind::Breathing if w.breath.as_ref().is_some_and(|b| b.mode != BreathMode::Holds) => {
+            let n = w.breath.as_ref().map(|b| b.cycles).unwrap_or(0);
+            format!("{dur} · {n} {}", if n == 1 { "cycle" } else { "cycles" })
+        }
         WorkoutKind::Breathing => {
             let rounds = w.breath.as_ref().map(|b| b.rounds.len()).unwrap_or(0);
             let best = w.breath.as_ref().map(|b| b.rounds.iter().map(|r| r.hold_secs).fold(0.0, f64::max)).unwrap_or(0.0);

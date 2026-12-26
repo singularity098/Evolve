@@ -72,7 +72,7 @@ private fun tileDetail(k: WorkoutKind) = when (k) {
     WorkoutKind.WALK, WorkoutKind.RUN, WorkoutKind.HIKE, WorkoutKind.BIKE -> "GPS and map"
     WorkoutKind.STATIONARY_BIKE -> "Timers and intervals"
     WorkoutKind.MEDITATION -> "A quiet timer"
-    WorkoutKind.BREATHING -> "Breath-hold rounds"
+    WorkoutKind.BREATHING -> "Four ways to breathe"
     WorkoutKind.NERVE_GLIDE -> "Gentle nerve flossing"
     WorkoutKind.BOAT, WorkoutKind.DRIVE, WorkoutKind.PLANE -> "A trip, kept out of trends"
 }
@@ -128,8 +128,7 @@ fun HomeScreen(store: Store, host: Host) {
         when {
             kindUsesGps(k) -> host.withLocation(kindCountsSteps(k)) { store.start { startGps(k, now) } }
             k == WorkoutKind.NERVE_GLIDE -> store.start { startNerveGlide(now) }
-            k == WorkoutKind.BREATHING -> store.start { startBreathing(now) }
-            k == WorkoutKind.MEDITATION || k == WorkoutKind.LIFTING || k == WorkoutKind.STATIONARY_BIKE -> picking = k
+            k == WorkoutKind.MEDITATION || k == WorkoutKind.BREATHING || k == WorkoutKind.LIFTING || k == WorkoutKind.STATIONARY_BIKE -> picking = k
         }
     }
 

@@ -948,9 +948,9 @@ impl Engine {
         g.start(s)
     }
 
-    pub fn start_breathing(&self, now_ms: i64) -> Result<Session> {
+    pub fn start_breathing(&self, mode: BreathMode, now_ms: i64) -> Result<Session> {
         let mut g = self.lock();
-        let s = Session::breathing(&g.db.settings, now_ms, g.db.settings.keep_screen_on);
+        let s = Session::breathing(&g.db.settings, mode, now_ms, g.db.settings.keep_screen_on);
         g.start(s)
     }
 
@@ -1130,6 +1130,13 @@ impl Engine {
         g.session.as_ref()?.breath.as_ref().map(|b| session::breath_status(b, now_ms))
     }
 
+    /// Where equal, box or 4-7-8 breathing is; None for breath holds.
+    pub fn paced_breath_status(&self, now_ms: i64) -> Option<PacedBreathStatus> {
+        let g = self.lock();
+        let s = g.session.as_ref()?;
+        session::paced_breath_status(s.breath.as_ref()?, s.elapsed_ms(now_ms))
+    }
+
     /// What the workout under way would be saved as.
     pub fn default_session_name(&self) -> String {
         let g = self.lock();
@@ -1146,6 +1153,9 @@ impl Engine {
             if let (TimerMode::Program, Some(p)) = (t.mode, &t.program) {
                 return format!("{}: {}", s.kind.label(), p.name);
             }
+        }
+        if let Some(b) = s.breath.as_ref().filter(|b| b.mode != BreathMode::Holds) {
+            return b.mode.label().to_string();
         }
         s.kind.label().to_string()
     }
@@ -1193,7 +1203,19 @@ impl Engine {
                 intervals_total: st.count,
             }
         });
-        let breath = s.breath.as_ref().map(|b| BreathLog { rounds: b.rounds.clone() });
+        let breath = s.breath.as_ref().map(|b| {
+            let st = session::paced_breath_status(b, s.elapsed_ms(now_ms));
+            if let Some(st) = st.as_ref().filter(|st| st.finished) {
+                duration = st.total_ms as f64 / 1000.0;
+            }
+            BreathLog {
+                rounds: b.rounds.clone(),
+                mode: b.mode,
+                cycles: st.map(|st| st.cycles_done).unwrap_or(0),
+                cycles_total: b.cycles,
+                steps: b.steps.clone(),
+            }
+        });
         let nerve = s.nerve.clone();
         let w = Workout {
             id: id.clone(),
@@ -1359,6 +1381,22 @@ impl Engine {
 
 // ------------------------------------------------------------- formatting
 // The same words and numbers everywhere: Kotlin calls these too.
+
+#[uniffi::export]
+pub fn breath_mode_label(mode: BreathMode) -> String {
+    mode.label().to_string()
+}
+
+/// One cycle of a paced kind of breathing, as the settings have it.
+#[uniffi::export]
+pub fn breath_mode_steps(mode: BreathMode, settings: Settings) -> Vec<BreathStep> {
+    mode.steps(&settings)
+}
+
+#[uniffi::export]
+pub fn breath_mode_cycles(mode: BreathMode, settings: Settings) -> u32 {
+    mode.cycles(&settings)
+}
 
 #[uniffi::export]
 pub fn format_duration(secs: f64) -> String {

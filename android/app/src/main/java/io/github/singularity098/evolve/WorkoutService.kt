@@ -33,7 +33,9 @@ import androidx.core.content.ContextCompat
 import io.github.singularity098.evolve.ui.EvolveBackground
 import io.github.singularity098.evolve.ui.MapStylesToCache
 import io.github.singularity098.evolve.ui.lookNamed
+import io.github.singularity098.evolve.core.BreathMode
 import io.github.singularity098.evolve.core.BreathPhase
+import io.github.singularity098.evolve.core.breathModeLabel
 import io.github.singularity098.evolve.core.Intensity
 import io.github.singularity098.evolve.core.Session
 import io.github.singularity098.evolve.core.TimerMode
@@ -51,7 +53,7 @@ import io.github.singularity098.evolve.core.kindUsesGps
  * Runs while a workout is under way, so it goes on with the screen off or
  * the app in the background: the notification, the GPS for walks, runs,
  * hikes and rides, and the sounds that mark the end of a rest, each
- * interval, a meditation's end and a breath round's recovery.
+ * interval, a meditation's end, a breath round's recovery and each step of a paced breath.
  */
 /** Each set slot's views in the notification layouts: the frame, its circle, its reps. */
 /** The grey of a set still to do in the notification, its ring and number. */
@@ -114,6 +116,8 @@ class WorkoutService : Service() {
     private var lastTickSecond = -1L
     private var timerDone = false
     private var meditationDone = false
+    private var lastBreathStep = -1
+    private var breathDone = false
     private var lastNotified = 0L
     private var lastStillCheck = 0L
     private var alertShown = false
@@ -417,13 +421,26 @@ class WorkoutService : Service() {
                 tones.bell()
             }
         }
-        s.breath?.let { b ->
+        s.breath?.takeIf { it.mode == BreathMode.HOLDS }?.let { b ->
             val st = store.engine.breathStatus(now)
             if (st != null && b.phase == BreathPhase.RECOVERY && st.recoveryRemainingMs <= 0) {
                 store.live { breathAdvance(now) }
                 tones.breathe()
             }
             if (st != null) text += " · round ${st.round}"
+        }
+        s.breath?.takeIf { it.mode != BreathMode.HOLDS }?.let {
+            val st = store.engine.pacedBreathStatus(now) ?: return@let
+            if (!paused) {
+                if (st.finished) {
+                    if (!breathDone) tones.bell()
+                    breathDone = true
+                } else if (st.index.toInt() != lastBreathStep) {
+                    lastBreathStep = st.index.toInt()
+                    tones.breathStep(st.movement)
+                }
+            }
+            text += if (st.finished) " · complete" else " · cycle ${st.cycle} of ${st.cycles}"
         }
         s.nerve?.let { n ->
             val done = n.glides.sumOf { (it.leftSets + it.rightSets).toInt() }
@@ -532,7 +549,10 @@ class WorkoutService : Service() {
         )
         val b = NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_evolve)
-            .setContentTitle(s?.let { kindLabel(it.kind) } ?: "Evolve")
+            .setContentTitle(
+                s?.breath?.mode?.takeIf { it != BreathMode.HOLDS }?.let { breathModeLabel(it) }
+                    ?: s?.let { kindLabel(it.kind) } ?: "Evolve"
+            )
             .setContentText(text)
             .setContentIntent(open)
             .setOngoing(true)

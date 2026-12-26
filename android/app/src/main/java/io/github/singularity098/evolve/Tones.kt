@@ -10,6 +10,7 @@ import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
+import io.github.singularity098.evolve.core.BreathMove
 import io.github.singularity098.evolve.core.OtherAudio
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledFuture
@@ -214,6 +215,20 @@ class Tones(private val context: Context) {
     fun breathe() {
         if (sounds) play(bowl)
         vibrate(longArrayOf(0, 150))
+    }
+
+    /**
+     * A step of a paced breath: a soft low note, up to breathe in, down to breathe out and one in
+     * the middle to hold. Short, unlike the bowl, so it's over well before the next step.
+     */
+    fun breathStep(m: BreathMove) {
+        val (hz, buzzMs) = when (m) {
+            BreathMove.IN -> 392.0 to 120L
+            BreathMove.HOLD_FULL, BreathMove.HOLD_EMPTY -> 329.6 to 50L
+            BreathMove.OUT -> 261.6 to 220L
+        }
+        if (sounds) play(render(0.9, 0.3, 0.03, 0.6, listOf(hz to 1.0, hz * 2 to 0.2)))
+        vibrate(longArrayOf(0, buzzMs))
     }
 
     private fun vibrate(pattern: LongArray) {

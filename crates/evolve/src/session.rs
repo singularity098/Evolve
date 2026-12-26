@@ -174,6 +174,14 @@ pub struct BreathSession {
     pub target_breaths: u32,
     pub recovery_secs: u32,
     pub pace_secs: f64,
+    #[serde(default)]
+    pub mode: BreathMode,
+    /// The paced kinds: one cycle's steps, and how many cycles. They run on
+    /// the activity's own clock (so they pause with it), not the phases above.
+    #[serde(default)]
+    pub steps: Vec<BreathStep>,
+    #[serde(default)]
+    pub cycles: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, uniffi::Record)]
@@ -268,7 +276,7 @@ impl Session {
         s
     }
 
-    pub fn breathing(settings: &Settings, now_ms: i64, screen: bool) -> Session {
+    pub fn breathing(settings: &Settings, mode: BreathMode, now_ms: i64, screen: bool) -> Session {
         let mut s = Session::new(WorkoutKind::Breathing, now_ms, screen);
         s.breath = Some(BreathSession {
             phase: BreathPhase::Breathing,
@@ -278,6 +286,9 @@ impl Session {
             target_breaths: settings.breath_count.max(1),
             recovery_secs: settings.breath_recovery_secs,
             pace_secs: settings.breath_pace_secs,
+            mode,
+            steps: mode.steps(settings),
+            cycles: mode.cycles(settings),
         });
         s
     }
@@ -617,9 +628,10 @@ impl Session {
     // ------------------------------------------------------------ breath
 
     /// The button: done breathing → hold; can't hold any longer → recovery
-    /// breath; recovery over → the next round.
+    /// breath; recovery over → the next round. Breath holds only: the paced
+    /// kinds go by the clock.
     pub fn breath_advance(&mut self, now_ms: i64) {
-        let Some(b) = self.breath.as_mut() else { return };
+        let Some(b) = self.breath.as_mut().filter(|b| b.mode == BreathMode::Holds) else { return };
         match b.phase {
             BreathPhase::Breathing => b.phase = BreathPhase::Hold,
             BreathPhase::Hold => {
@@ -793,4 +805,68 @@ pub fn breath_status(b: &BreathSession, now_ms: i64) -> BreathStatus {
         best_hold_secs: b.rounds.iter().map(|r| r.hold_secs).fold(0.0, f64::max),
         last_hold_secs: b.rounds.last().map(|r| r.hold_secs),
     }
+}
+
+/// Where a paced breathing activity (equal, box, 4-7-8) is.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct PacedBreathStatus {
+    pub movement: BreathMove,
+    /// The step playing (0-based), counted through every cycle.
+    pub index: u32,
+    /// 1-based, of `cycles`.
+    pub cycle: u32,
+    pub cycles: u32,
+    pub cycles_done: u32,
+    pub step_remaining_ms: i64,
+    /// How full the lungs are, 0..1.
+    pub fill: f64,
+    pub total_ms: i64,
+    pub finished: bool,
+}
+
+/// None for breath holds.
+pub fn paced_breath_status(b: &BreathSession, elapsed_ms: i64) -> Option<PacedBreathStatus> {
+    let cycle_ms: i64 = b.steps.iter().map(|s| s.secs as i64 * 1000).sum();
+    if b.mode == BreathMode::Holds || cycle_ms <= 0 {
+        return None;
+    }
+    let el = elapsed_ms.max(0);
+    let total_ms = cycle_ms * b.cycles as i64;
+    let done = (el / cycle_ms).min(b.cycles as i64) as u32;
+    let base = PacedBreathStatus {
+        movement: BreathMove::Out,
+        index: b.cycles * b.steps.len() as u32,
+        cycle: (done + 1).min(b.cycles),
+        cycles: b.cycles,
+        cycles_done: done,
+        step_remaining_ms: 0,
+        fill: 0.0,
+        total_ms,
+        finished: el >= total_ms,
+    };
+    if base.finished {
+        return Some(base);
+    }
+    let mut at = el % cycle_ms;
+    for (i, s) in b.steps.iter().enumerate() {
+        let len = s.secs as i64 * 1000;
+        if at < len {
+            // Eased, as a breath is: slow at each end.
+            let k = 0.5 - 0.5 * (std::f64::consts::PI * at as f64 / len as f64).cos();
+            return Some(PacedBreathStatus {
+                movement: s.movement,
+                index: done * b.steps.len() as u32 + i as u32,
+                step_remaining_ms: len - at,
+                fill: match s.movement {
+                    BreathMove::In => k,
+                    BreathMove::HoldFull => 1.0,
+                    BreathMove::Out => 1.0 - k,
+                    BreathMove::HoldEmpty => 0.0,
+                },
+                ..base
+            });
+        }
+        at -= len;
+    }
+    Some(base)
 }
