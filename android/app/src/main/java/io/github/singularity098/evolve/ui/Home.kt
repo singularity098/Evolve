@@ -91,7 +91,7 @@ fun HomeScreen(store: Store, host: Host, sleepOpen: Boolean, onSleepOpen: (Boole
     var manual by remember { mutableStateOf<WorkoutKind?>(null) }
     var sortMenu by remember { mutableStateOf(false) }
     var arranging by remember { mutableStateOf(false) }
-    var pastMenu by remember { mutableStateOf(false) }
+    var logMenu by remember { mutableStateOf(false) }
 
     val today = LocalDate.now()
     val everything = remember(version) { store.engine.history(HistoryFilter(emptyList(), "")) }
@@ -190,6 +190,29 @@ fun HomeScreen(store: Store, host: Host, sleepOpen: Boolean, onSleepOpen: (Boole
                     )
                 }
                 Image(painterResource(R.drawable.evolve_logo), null, Modifier.padding(start = 12.dp).size(48.dp))
+                // What's logged by hand rather than started: weight and past activities.
+                Box(Modifier.align(Alignment.Top)) {
+                    IconButton(onClick = { logMenu = true }) {
+                        Icon(EvolveIcons.More, "More", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    DropdownMenu(expanded = logMenu, onDismissRequest = { logMenu = false }) {
+                        DropdownMenuItem(
+                            text = { Text("Enter body weight") },
+                            leadingIcon = { Icon(EvolveIcons.Scale, null) },
+                            onClick = { logMenu = false; weighIn = true },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Enter a past activity") },
+                            leadingIcon = { Icon(EvolveIcons.Edit, null) },
+                            onClick = { logMenu = false; manual = WorkoutKind.MEDITATION },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Draw a trip on a map") },
+                            leadingIcon = { Icon(EvolveIcons.Route, null) },
+                            onClick = { logMenu = false; store.drawingRoute.value = true },
+                        )
+                    }
+                }
             }
         }
         item(span = { GridItemSpan(2) }) {
@@ -268,48 +291,6 @@ fun HomeScreen(store: Store, host: Host, sleepOpen: Boolean, onSleepOpen: (Boole
                             )
                         }
                     }
-                }
-            }
-        }
-        item(span = { GridItemSpan(2) }) { HomeTitle("Log", Modifier.padding(top = 6.dp)) }
-        item {
-            Panel(Modifier.fillMaxWidth(), onClick = { weighIn = true }) {
-                Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                    PaintedIcon(EvolveIcons.Scale, Modifier.size(26.dp))
-                    Column(Modifier.padding(start = 10.dp)) {
-                        Text("Body weight", style = MaterialTheme.typography.titleSmall)
-                        Text(
-                            weights.firstOrNull()?.let { shortDate(it.atMs) } ?: "Not yet",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-            }
-        }
-        item {
-            // By hand or drawn on a map: the tap asks which.
-            Box {
-                Panel(Modifier.fillMaxWidth(), onClick = { pastMenu = true }) {
-                    Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                        PaintedIcon(EvolveIcons.Edit, Modifier.size(26.dp))
-                        Column(Modifier.padding(start = 10.dp)) {
-                            Text("Past activity", style = MaterialTheme.typography.titleSmall)
-                            Text("By hand or map", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                }
-                DropdownMenu(expanded = pastMenu, onDismissRequest = { pastMenu = false }) {
-                    DropdownMenuItem(
-                        text = { Text("Enter it by hand") },
-                        leadingIcon = { Icon(EvolveIcons.Edit, null) },
-                        onClick = { pastMenu = false; manual = WorkoutKind.MEDITATION },
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Draw a trip on a map") },
-                        leadingIcon = { Icon(EvolveIcons.Route, null) },
-                        onClick = { pastMenu = false; store.drawingRoute.value = true },
-                    )
                 }
             }
         }

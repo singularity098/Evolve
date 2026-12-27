@@ -37,9 +37,9 @@ on a GPS activity's map, which takes the drag for itself):
   rides). The order button
   beside the heading sorts them: the standard order, most used, most
   recent, A to Z, or arranged by hand (the groups, and the activities in
-  each); a group comes where its first activity would. Log your body weight
-  (any day, active or not), or enter a past activity (*Past activity*:
-  by hand, or drawn on a map). Today's activities are listed at the bottom.
+  each); a group comes where its first activity would. The three-dot
+  menu at the top right logs your body weight (any day, active or not) or
+  a past activity, entered by hand or drawn on a map. Today's activities are listed at the bottom.
   Last night's sleep and today's steps have cards side by side near the top, once your
   watch is connected (see [Sleep](#sleep) and
   [Heart rate and steps](#heart-rate-and-steps)).
@@ -151,7 +151,7 @@ on a GPS activity's map, which takes the drag for itself):
   don't download the offline map as they go (a fresh 20-mile square every
   few minutes, or seconds in the air, would be hundreds of megabytes over a
   long trip); the map still loads what you look at.
-* **A past trip, drawn on a map** (Home → *Past activity* → *Draw a trip on a map*): a drive,
+* **A past trip, drawn on a map** (Home → ⋮ → *Draw a trip on a map*): a drive,
   safari, flight or walk that wasn't recorded. Tap the map, or find an
   address or a place by name, for each place it went through, in order.
   With *Follow the roads* on (car, bike, on foot) the way between them
