@@ -75,8 +75,29 @@ pub struct GraphQuery {
     pub kinds: Vec<WorkoutKind>,
     /// Only from this time on.
     pub since_ms: Option<i64>,
-    /// Minutes east of UTC, for where weeks begin.
+    /// For where weeks begin.
+    pub clock: Vec<ClockChange>,
+}
+
+/// From when the clocks where the phone is were (or will be) so many minutes
+/// east of UTC. A list of them, oldest first, tells the local time of any
+/// moment, over daylight saving's changes; an empty one is UTC.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
+pub struct ClockChange {
+    pub from_ms: i64,
     pub utc_offset_min: i32,
+}
+
+/// Milliseconds east of UTC at `t_ms`. Before the first change it's as after it.
+fn offset_ms(clock: &[ClockChange], t_ms: i64) -> i64 {
+    let after = clock.partition_point(|c| c.from_ms <= t_ms);
+    clock.get(after.saturating_sub(1)).map_or(0, |c| c.utc_offset_min as i64 * 60_000)
+}
+
+/// When the clocks there showed `local_ms` (milliseconds since 1970 by the local clock).
+fn from_local_ms(clock: &[ClockChange], local_ms: i64) -> i64 {
+    let guess = local_ms - offset_ms(clock, local_ms);
+    local_ms - offset_ms(clock, guess)
 }
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
@@ -323,12 +344,11 @@ pub fn graph(db: &Database, sleep: &[SleepSession], steps: &[DaySteps], q: &Grap
             per_workout(&|w| (w.kind == WorkoutKind::Meditation).then(|| w.duration_secs / 60.0)),
         ),
         Metric::WorkoutsPerWeek | Metric::MinutesPerWeek => {
-            let offset = q.utc_offset_min as i64 * 60_000;
             const WEEK: i64 = 7 * 86_400_000;
             // Weeks start on Sunday. 1970-01-01 was a Thursday: the Sunday
             // before it was four days earlier.
             let week0 = -4 * 86_400_000i64;
-            let week_of = |t: i64| (t + offset - week0).div_euclid(WEEK);
+            let week_of = |t: i64| (t + offset_ms(&q.clock, t) - week0).div_euclid(WEEK);
             let mut weeks: Vec<(i64, f64)> = vec![];
             for w in &workouts {
                 let k = week_of(w.started_at_ms);
@@ -348,7 +368,7 @@ pub fn graph(db: &Database, sleep: &[SleepSession], steps: &[DaySteps], q: &Grap
             }
             let pts = weeks
                 .into_iter()
-                .map(|(k, v)| GraphPoint { t_ms: k * WEEK + week0 - offset, value: v, workout_id: None })
+                .map(|(k, v)| GraphPoint { t_ms: from_local_ms(&q.clock, k * WEEK + week0), value: v, workout_id: None })
                 .collect();
             if q.metric == Metric::WorkoutsPerWeek {
                 series("Activities per week".into(), "activities", pts)
@@ -441,12 +461,11 @@ pub struct PeriodSummary {
 }
 
 /// Totals over the workouts that started in `[from_ms, to_ms)`. Days begin
-/// at local midnight, `utc_offset_min` east of UTC.
-pub fn period_summary(db: &Database, from_ms: i64, to_ms: i64, utc_offset_min: i32) -> PeriodSummary {
+/// at local midnight, by `clock`.
+pub fn period_summary(db: &Database, from_ms: i64, to_ms: i64, clock: &[ClockChange]) -> PeriodSummary {
     let mut s = PeriodSummary::default();
     let mut by_kind: Vec<KindTotal> = vec![];
     let mut days: Vec<i64> = vec![];
-    let offset = utc_offset_min as i64 * 60_000;
     for w in db.workouts.iter().filter(|w| w.started_at_ms >= from_ms && w.started_at_ms < to_ms) {
         let distance = w.distance().filter(|d| *d > 0.0).unwrap_or(0.0);
         let gain = w.gps.as_ref().map(|g| g.elevation_gain_m).unwrap_or(0.0);
@@ -475,7 +494,7 @@ pub fn period_summary(db: &Database, from_ms: i64, to_ms: i64, utc_offset_min: i
         }
         s.elevation_gain_m += gain;
         s.steps += steps;
-        days.push((w.started_at_ms + offset).div_euclid(86_400_000));
+        days.push((w.started_at_ms + offset_ms(clock, w.started_at_ms)).div_euclid(86_400_000));
         if let Some(l) = &w.lifting {
             for set in l.exercises.iter().flat_map(|e| e.sets.iter()).filter(|s| s.done) {
                 s.sets += 1;

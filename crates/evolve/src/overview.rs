@@ -173,7 +173,7 @@ pub fn cards(db: &Database, sleep: &[SleepSession], steps: &[DaySteps], days: Op
         // The graphs of these count by the calendar's weeks: here, from each activity's own time.
         let from = if matches!(metric, Metric::WorkoutsPerWeek | Metric::MinutesPerWeek) { Metric::Duration } else { metric };
         let exercise_id = if metric == Metric::ExerciseOneRepMax { main.as_ref().map(|m| m.0.clone()) } else { None };
-        let mut s = graph(db, sleep, steps, &GraphQuery { metric: from, exercise_id: exercise_id.clone(), kinds, since_ms: None, utc_offset_min: 0 });
+        let mut s = graph(db, sleep, steps, &GraphQuery { metric: from, exercise_id: exercise_id.clone(), kinds, since_ms: None, clock: vec![] });
         // Only a watch gives these: no empty cards for those without one.
         if matches!(metric, Metric::DailySteps | Metric::HeartRate) && s.points.is_empty() {
             continue;

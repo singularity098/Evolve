@@ -393,7 +393,7 @@ fn graphs() {
     let (_d, e) = engine();
     e.add_body_weight(2_000, 80.0, "".into()).unwrap();
     e.add_body_weight(1_000, 81.0, "".into()).unwrap();
-    let q = |metric| GraphQuery { metric, exercise_id: Some("squat".into()), kinds: vec![], since_ms: None, utc_offset_min: 0 };
+    let q = |metric| GraphQuery { metric, exercise_id: Some("squat".into()), kinds: vec![], since_ms: None, clock: vec![] };
     let g = e.graph(q(Metric::BodyWeight));
     assert_eq!(g.points.len(), 2);
     assert!(g.points[0].t_ms < g.points[1].t_ms);
@@ -425,7 +425,7 @@ fn weeks_start_on_sunday() {
     let sunday = 1_699_747_200_000i64;
     e.log_manual(WorkoutKind::Meditation, "".into(), sunday + 3_600_000, 600.0, None, "".into()).unwrap();
     e.log_manual(WorkoutKind::Meditation, "".into(), sunday + DAY + 3_600_000, 600.0, None, "".into()).unwrap();
-    let q = GraphQuery { metric: Metric::WorkoutsPerWeek, exercise_id: None, kinds: vec![], since_ms: None, utc_offset_min: 0 };
+    let q = GraphQuery { metric: Metric::WorkoutsPerWeek, exercise_id: None, kinds: vec![], since_ms: None, clock: vec![] };
 
     // Weeks start on Sunday: both in one week, which starts that Sunday,
     // even with an old Monday setting.
@@ -473,7 +473,7 @@ fn car_rides_never_pause_and_stay_out_of_the_trends() {
     e.finish_session(121_000, "".into(), "".into(), None, false).unwrap();
     e.log_manual(WorkoutKind::Run, "".into(), 200_000, 1800.0, Some(5000.0), "".into()).unwrap();
 
-    let q = |metric, kinds: Vec<WorkoutKind>| GraphQuery { metric, exercise_id: None, kinds, since_ms: None, utc_offset_min: 0 };
+    let q = |metric, kinds: Vec<WorkoutKind>| GraphQuery { metric, exercise_id: None, kinds, since_ms: None, clock: vec![] };
     assert_eq!(e.graph(q(Metric::WorkoutsPerWeek, vec![])).points[0].value, 1.0);
     assert_eq!(e.graph(q(Metric::Distance, vec![])).points.len(), 1);
     assert_eq!(e.graph(q(Metric::Duration, vec![])).points.len(), 1);
@@ -495,7 +495,7 @@ fn steps_count_while_not_paused() {
     let id = e.finish_session(60_000, "".into(), "".into(), None, false).unwrap();
     let w = e.workout(id).unwrap();
     assert_eq!(w.gps.as_ref().unwrap().steps, Some(150));
-    let g = e.graph(GraphQuery { metric: Metric::Steps, exercise_id: None, kinds: vec![], since_ms: None, utc_offset_min: 0 });
+    let g = e.graph(GraphQuery { metric: Metric::Steps, exercise_id: None, kinds: vec![], since_ms: None, clock: vec![] });
     assert_eq!(g.points.len(), 1);
     assert_eq!(g.points[0].value, 150.0);
 }
@@ -532,7 +532,7 @@ fn period_summary_totals_a_stretch_of_days() {
     e.log_manual(WorkoutKind::Drive, "".into(), 14 * DAY + 2, 7200.0, Some(90_000.0), "".into()).unwrap();
     e.log_manual(WorkoutKind::Walk, "".into(), 40 * DAY, 600.0, Some(1000.0), "".into()).unwrap();
 
-    let s = e.period_summary(10 * DAY, 20 * DAY, 0);
+    let s = e.period_summary(10 * DAY, 20 * DAY, vec![]);
     assert_eq!(s.activities, 5);
     assert_eq!(s.active_days, 4);
     assert_eq!(s.longest_streak_days, 4);
@@ -549,9 +549,9 @@ fn period_summary_totals_a_stretch_of_days() {
     assert!(s.by_kind.iter().any(|k| k.kind == WorkoutKind::Drive && k.distance_m == 90_000.0));
 
     // Days end at local midnight: two hours east, the ride is on day 14.
-    let s = e.period_summary(10 * DAY, 20 * DAY, 120);
+    let s = e.period_summary(10 * DAY, 20 * DAY, vec![ClockChange { from_ms: 0, utc_offset_min: 120 }]);
     assert_eq!(s.longest_streak_days, 3);
-    assert_eq!(e.period_summary(50 * DAY, 60 * DAY, 0), PeriodSummary::default());
+    assert_eq!(e.period_summary(50 * DAY, 60 * DAY, vec![]), PeriodSummary::default());
 }
 
 #[test]
@@ -900,7 +900,7 @@ fn good_night(id: &str, day: i64) -> SleepSession {
 }
 
 fn sleep_query(metric: Metric) -> GraphQuery {
-    GraphQuery { metric, exercise_id: None, kinds: vec![], since_ms: None, utc_offset_min: 0 }
+    GraphQuery { metric, exercise_id: None, kinds: vec![], since_ms: None, clock: vec![] }
 }
 
 #[test]
@@ -1303,4 +1303,242 @@ fn daily_steps_are_kept_graphed_and_exported() {
     let (_d3, third) = engine();
     assert_eq!(third.import_json(old.to_string(), false).unwrap().workouts, 1);
     assert!(third.heart_detail(id).is_none());
+}
+
+// ------------------------------------------------- defects found and fixed
+
+fn lift(e: &Engine) -> LiftingSession {
+    e.session().unwrap().lifting.unwrap()
+}
+
+#[test]
+fn putting_a_done_sets_reps_right_leaves_the_rest_alone() {
+    let (_d, e) = engine();
+    e.start_lifting(Some("5x5-a".into()), 0).unwrap();
+    e.complete_set(0, 0, 5, 10_000).unwrap();
+    e.complete_set(0, 0, 3, 90_000).unwrap();
+    let l = lift(&e);
+    assert_eq!(l.exercises[0].sets[0].reps, 3);
+    assert_eq!(l.exercises[0].sets[0].done_at_ms, Some(10_000));
+    assert_eq!(l.rest_until_ms, Some(10_000 + 180_000));
+}
+
+#[test]
+fn undoing_the_last_set_ends_its_rest() {
+    let (_d, e) = engine();
+    e.start_lifting(Some("5x5-a".into()), 0).unwrap();
+    e.complete_set(0, 0, 5, 10_000).unwrap();
+    e.complete_set(0, 1, 5, 200_000).unwrap();
+    // An earlier one undone: the rest is the later set's.
+    e.undo_set(0, 0).unwrap();
+    assert_eq!(lift(&e).rest_until_ms, Some(380_000));
+    e.undo_set(0, 1).unwrap();
+    assert_eq!(lift(&e).rest_until_ms, None);
+}
+
+#[test]
+fn the_current_exercise_is_the_one_being_done() {
+    let (_d, e) = engine();
+    e.start_lifting(Some("5x5-a".into()), 0).unwrap();
+    // Out of order: a set of the third.
+    e.complete_set(2, 0, 5, 1_000).unwrap();
+    assert_eq!(lift(&e).current, 2);
+    // One before it removed: still that one.
+    let name = lift(&e).exercises[2].name.clone();
+    e.remove_session_exercise(0).unwrap();
+    let l = lift(&e);
+    assert_eq!(l.exercises[l.current as usize].name, name);
+}
+
+#[test]
+fn nothing_left_to_do_ends_the_rest() {
+    let (_d, e) = engine();
+    e.start_lifting(Some("5x5-a".into()), 0).unwrap();
+    e.remove_session_exercise(2).unwrap();
+    e.remove_session_exercise(1).unwrap();
+    for i in 0..4 {
+        e.complete_set(0, i, 5, 1_000 + i as i64).unwrap();
+    }
+    assert!(lift(&e).rest_until_ms.is_some());
+    // The last set is given up on.
+    e.remove_set(0, 4).unwrap();
+    assert_eq!(lift(&e).rest_until_ms, None);
+}
+
+#[test]
+fn no_rest_in_a_routine_is_no_rest() {
+    let (_d, e) = engine();
+    let mut r = e.library().routines.into_iter().find(|r| r.id == "5x5-a").unwrap();
+    r.exercises[0].rest_secs = 0;
+    e.save_routine(r).unwrap();
+    e.start_lifting(Some("5x5-a".into()), 0).unwrap();
+    assert_eq!(lift(&e).exercises[0].rest_secs, 0);
+    e.complete_set(0, 0, 5, 10_000).unwrap();
+    assert_eq!(lift(&e).rest_until_ms, None);
+}
+
+#[test]
+fn an_exercise_twice_in_a_routine_keeps_both_weights() {
+    let (_d, e) = engine();
+    let mut r = e.library().routines.into_iter().find(|r| r.id == "5x5-a").unwrap();
+    let again = r.exercises[0].clone();
+    r.exercises.push(again);
+    e.save_routine(r).unwrap();
+    e.start_lifting(Some("5x5-a".into()), 0).unwrap();
+    e.set_weight(0, None, 100.0).unwrap();
+    e.set_weight(3, None, 60.0).unwrap();
+    e.complete_set(0, 0, 5, 1_000).unwrap();
+    e.finish_session(5_000, "".into(), "".into(), None, true).unwrap();
+    let r = e.library().routines.into_iter().find(|r| r.id == "5x5-a").unwrap();
+    assert_eq!(r.exercises[0].sets[0].weight_kg, 100.0);
+    assert_eq!(r.exercises[3].sets[0].weight_kg, 60.0);
+}
+
+#[test]
+fn an_activity_that_could_not_be_saved_is_saved_once() {
+    let (dir, e) = engine();
+    e.start_gps(WorkoutKind::Hike, 0).unwrap();
+    for i in 0..5 {
+        e.add_point(north(i as f64 * 20.0, i * 10_000, None)).unwrap();
+    }
+    // A folder where the temporary file goes: writing data.json fails.
+    let block = dir.path().join("data.tmp");
+    std::fs::create_dir(&block).unwrap();
+    assert!(e.finish_session(60_000, "".into(), "".into(), None, false).is_err());
+    assert!(e.session().is_some());
+    assert!(e.history(HistoryFilter::default()).is_empty());
+    std::fs::remove_dir(&block).unwrap();
+    let id = e.finish_session(60_000, "".into(), "".into(), None, false).unwrap();
+    assert_eq!(e.history(HistoryFilter::default()).len(), 1);
+    assert_eq!(e.track(id).len(), 5);
+    assert_eq!(std::fs::read_dir(dir.path().join("tracks")).unwrap().count(), 1);
+}
+
+/// A good fix so many metres north of a start in Central Park.
+fn north(m: f64, t_ms: i64, alt: Option<f64>) -> TrackPoint {
+    TrackPoint { lat: 40.78 + m / 111_195.0, lon: -73.97, alt, t_ms, accuracy: 5.0, seg: 0 }
+}
+
+#[test]
+fn an_app_ended_by_android_loses_no_distance() {
+    let (dir, e) = engine();
+    e.start_gps(WorkoutKind::Walk, 0).unwrap();
+    for i in 0..18 {
+        e.add_point(north(i as f64 * 15.0, i * 10_000, Some(10.0 + i as f64 * 5.0))).unwrap();
+    }
+    // Ended without a word, halfway through writing a point.
+    drop(e);
+    let track = dir.path().join("session-track.ndjson");
+    let mut text = std::fs::read_to_string(&track).unwrap();
+    text.push_str("{\"lat\":40.7");
+    std::fs::write(&track, text).unwrap();
+
+    let e = Engine::new(dir.path().to_string_lossy().into()).unwrap();
+    assert_eq!(e.session_track().len(), 18);
+    let g = e.session().unwrap().gps.unwrap();
+    assert_eq!(g.points, 18);
+    assert!((g.distance_m - 17.0 * 15.0).abs() < 0.5, "{}", g.distance_m);
+    assert!((g.moving_secs - 170.0).abs() < 1e-6, "{}", g.moving_secs);
+    assert!((g.elevation_gain_m - 85.0).abs() < 1e-6, "{}", g.elevation_gain_m);
+    // The next point is on a line of its own.
+    e.add_point(north(18.0 * 15.0, 180_000, None)).unwrap();
+    drop(e);
+    let e = Engine::new(dir.path().to_string_lossy().into()).unwrap();
+    assert_eq!(e.session_track().len(), 19);
+}
+
+#[test]
+fn height_gained_while_paused_is_not_climbed() {
+    let (_d, e) = engine();
+    e.start_gps(WorkoutKind::Hike, 0).unwrap();
+    e.add_point(north(0.0, 0, Some(100.0))).unwrap();
+    e.add_point(north(30.0, 20_000, Some(110.0))).unwrap();
+    e.pause(30_000).unwrap();
+    e.resume(600_000).unwrap();
+    // Up a chairlift.
+    e.add_point(north(2_000.0, 610_000, Some(600.0))).unwrap();
+    let u = e.add_point(north(2_030.0, 630_000, Some(610.0))).unwrap();
+    assert!((u.live.elevation_gain_m - 20.0).abs() < 1e-6, "{}", u.live.elevation_gain_m);
+}
+
+#[test]
+fn a_bad_fix_does_not_move_you() {
+    let (_d, e) = engine();
+    e.start_gps(WorkoutKind::Hike, 0).unwrap();
+    e.add_point(north(0.0, 0, None)).unwrap();
+    let u = e.add_point(north(20_000.0, 1_000, None)).unwrap();
+    assert!(u.kept.is_none());
+    assert_eq!(u.live.last_lat, Some(40.78));
+}
+
+#[test]
+fn heart_spans_skip_what_has_no_time_and_still_fill_the_page() {
+    let (_d, e) = engine();
+    let real = ride(&e, 1_000_000, 30.0);
+    e.log_manual(WorkoutKind::Walk, "".into(), 2_000_000_000, 0.0, None, "".into()).unwrap();
+    let spans = e.heart_spans(0, i64::MAX, 1);
+    assert_eq!(spans.len(), 1);
+    assert_eq!(spans[0].workout_id, real);
+}
+
+#[test]
+fn an_import_sorts_exercises_and_takes_each_thing_once() {
+    let (_d, e) = engine();
+    let ex = |id: &str, name: &str| Exercise { id: id.into(), name: name.into(), equipment: Equipment::Barbell, notes: "".into() };
+    e.save_exercise(ex("aa-1", "Aardvark lift")).unwrap();
+    e.log_manual(WorkoutKind::Walk, "Once".into(), 1_000, 60.0, None, "".into()).unwrap();
+    let mut json: serde_json::Value = serde_json::from_str(&e.export_json(1).unwrap()).unwrap();
+    // The same activity twice in the file.
+    let w = json["workouts"][0].clone();
+    json["workouts"].as_array_mut().unwrap().push(w);
+
+    for replace in [false, true] {
+        let (_d2, to) = engine();
+        let r = to.import_json(json.to_string(), replace).unwrap();
+        assert_eq!(r.workouts, 1);
+        assert_eq!(to.history(HistoryFilter::default()).len(), 1);
+        let names: Vec<String> = to.library().exercises.iter().map(|e| e.name.to_lowercase()).collect();
+        let mut sorted = names.clone();
+        sorted.sort();
+        assert_eq!(names, sorted);
+    }
+}
+
+#[test]
+fn headlines_count_in_the_singular_too() {
+    let (_d, e) = engine();
+    e.start_lifting(Some("5x5-a".into()), 0).unwrap();
+    e.set_weight(0, None, 0.0).unwrap();
+    e.complete_set(0, 0, 5, 1_000).unwrap();
+    e.finish_session(60_000, "".into(), "".into(), None, false).unwrap();
+    assert_eq!(e.history(HistoryFilter::default())[0].headline, "1:00 · 1 set · 0 lb");
+}
+
+#[test]
+fn days_and_weeks_keep_to_the_clock_over_daylight_saving() {
+    let (_d, e) = engine();
+    const HOUR: i64 = 3_600_000;
+    // New York: the clocks went back at 06:00 UTC on Sunday 2023-11-05.
+    let back = 1_699_164_000_000i64;
+    let clock = vec![
+        ClockChange { from_ms: i64::MIN, utc_offset_min: -300 },
+        ClockChange { from_ms: 1_678_604_400_000, utc_offset_min: -240 },
+        ClockChange { from_ms: back, utc_offset_min: -300 },
+    ];
+    // 2023-10-29, a Sunday, began at 04:00 UTC: walks at 00:30 that day, and at 23:30 the day before.
+    let sunday = 1_698_552_000_000i64;
+    e.log_manual(WorkoutKind::Walk, "".into(), sunday - HOUR / 2, 600.0, None, "".into()).unwrap();
+    e.log_manual(WorkoutKind::Walk, "".into(), sunday + HOUR / 2, 600.0, None, "".into()).unwrap();
+    // And after the change: Sunday 2023-11-12 began at 05:00 UTC.
+    let later = 1_699_765_200_000i64;
+    e.log_manual(WorkoutKind::Walk, "".into(), later + HOUR / 2, 600.0, None, "".into()).unwrap();
+
+    let g = e.graph(GraphQuery { metric: Metric::WorkoutsPerWeek, exercise_id: None, kinds: vec![], since_ms: None, clock: clock.clone() });
+    let got: Vec<(i64, f64)> = g.points.iter().map(|p| (p.t_ms, p.value)).collect();
+    // Every week from its own Sunday's midnight.
+    assert_eq!(got, vec![
+        (sunday - 7 * 24 * HOUR, 1.0), (sunday, 1.0), (sunday + 7 * 24 * HOUR, 0.0), (later, 1.0),
+    ]);
+    let s = e.period_summary(sunday - 24 * HOUR, sunday + 24 * HOUR, clock);
+    assert_eq!((s.active_days, s.longest_streak_days), (2, 2));
 }

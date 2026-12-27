@@ -52,10 +52,8 @@ import io.github.singularity098.evolve.core.formatDuration
 import io.github.singularity098.evolve.core.formatElevation
 import io.github.singularity098.evolve.core.formatNumber
 import io.github.singularity098.evolve.core.formatWeight
-import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
-import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.time.temporal.ChronoUnit
@@ -119,7 +117,7 @@ private fun MonthView(
     val workouts = remember(version, month) { store.engine.workoutsBetween(dayStartMs(first), dayStartMs(end)) }
     val summary = remember(version, month) { summarize(store, first, end) }
     val byDay = workouts.groupBy { localDate(it.startedAtMs) }
-    // Weeks start on the day chosen in Settings.
+    // Weeks start on Sunday.
     val lead = (first.dayOfWeek.value - start.value + 7) % 7
     val rows = (lead + month.lengthOfMonth() + 6) / 7
 
@@ -331,7 +329,7 @@ private fun YearsView(
     val first = all.minOfOrNull { localDate(it.startedAtMs) } ?: today
     val (from, to) = if (chosen != null) LocalDate.of(chosen, 1, 1).let { it to it.plusYears(1) } else first to today.plusDays(1)
     val summary = remember(version, chosen) {
-        if (chosen != null) summarize(store, from, to) else store.engine.periodSummary(Long.MIN_VALUE, Long.MAX_VALUE, offsetMin(today))
+        if (chosen != null) summarize(store, from, to) else store.engine.periodSummary(Long.MIN_VALUE, Long.MAX_VALUE, clockChanges())
     }
 
     Spacer(Modifier.height(8.dp))
@@ -483,7 +481,7 @@ private fun kindHeadline(k: KindTotal, p: PeriodSummary, s: Settings): String {
 private fun kindDetail(k: KindTotal, p: PeriodSummary, s: Settings): String = buildList {
     add(if (k.count == 1u) "once" else "${k.count} times")
     if (k.kind != WorkoutKind.MEDITATION) add(longTime(k.secs))
-    if (k.kind == WorkoutKind.LIFTING && p.sets > 0u) add("${p.sets} sets, %,d reps".format(p.reps.toLong()))
+    if (k.kind == WorkoutKind.LIFTING && p.sets > 0u) add("${counted(p.sets, "set")}, %,d reps".format(p.reps.toLong()))
     // Its own number, not the whole of the breathing: the paced kinds have no rounds.
     if (k.kind == WorkoutKind.BREATHING && p.breathRounds > 0u) add("${p.breathRounds} hold ${if (p.breathRounds == 1u) "round" else "rounds"}")
     if (k.elevationGainM > 0) add("${formatElevation(k.elevationGainM, s.distanceUnit)} up")
@@ -520,12 +518,8 @@ private fun WorkoutRow(store: Store, w: WorkoutSummary) {
     }
 }
 
-/** Minutes east of UTC on that day, for where the engine's days begin. */
-private fun offsetMin(d: LocalDate): Int =
-    ZoneId.systemDefault().rules.getOffset(Instant.ofEpochMilli(dayStartMs(d))).totalSeconds / 60
-
 private fun summarize(store: Store, from: LocalDate, to: LocalDate): PeriodSummary =
-    store.engine.periodSummary(dayStartMs(from), dayStartMs(to), offsetMin(from))
+    store.engine.periodSummary(dayStartMs(from), dayStartMs(to), clockChanges())
 
 /** Days in the period so far (a month under way counts up to today). */
 private fun periodDays(from: LocalDate, to: LocalDate, today: LocalDate): Long {

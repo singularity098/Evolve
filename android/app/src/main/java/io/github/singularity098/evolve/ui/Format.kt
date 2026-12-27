@@ -6,6 +6,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import io.github.singularity098.evolve.core.ClockChange
 import io.github.singularity098.evolve.core.Intensity
 import io.github.singularity098.evolve.core.Settings
 import io.github.singularity098.evolve.core.WeightUnit
@@ -19,6 +20,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
+import java.time.temporal.ChronoUnit
 
 fun kindIcon(kind: WorkoutKind): ImageVector = when (kind) {
     WorkoutKind.LIFTING -> EvolveIcons.Dumbbell
@@ -51,7 +53,32 @@ fun intensityLabel(i: Intensity): String = when (i) {
     Intensity.MAX -> "Max"
 }
 
+/** "1 set", "3 sets". */
+fun counted(n: Int, one: String, many: String = one + "s"): String = "$n ${if (n == 1) one else many}"
+
+fun counted(n: UInt, one: String, many: String = one + "s"): String = counted(n.toInt(), one, many)
+
 private val zone: ZoneId get() = ZoneId.systemDefault()
+
+/**
+ * How far this phone's clock was from UTC, and since when, oldest first: where the engine's
+ * days and weeks begin. One offset for all of them put a summer evening's activity on the
+ * wrong day in winter.
+ */
+fun clockChanges(): List<ClockChange> {
+    val rules = zone.rules
+    val out = ArrayDeque<ClockChange>()
+    var at = Instant.now().plus(366, ChronoUnit.DAYS)
+    while (at.toEpochMilli() > 0) {
+        val t = rules.previousTransition(at) ?: break
+        out.addFirst(ClockChange(t.instant.toEpochMilli(), t.offsetAfter.totalSeconds / 60))
+        at = t.instant
+    }
+    // Before the first of them, however long ago.
+    val first = rules.getOffset(at.minusMillis(1)).totalSeconds / 60
+    out.addFirst(ClockChange(Long.MIN_VALUE, first))
+    return out
+}
 
 fun localDate(ms: Long): LocalDate = Instant.ofEpochMilli(ms).atZone(zone).toLocalDate()
 

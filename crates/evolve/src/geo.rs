@@ -9,7 +9,8 @@ pub fn haversine_m(lat1: f64, lon1: f64, lat2: f64, lon2: f64) -> f64 {
     let dp = p2 - p1;
     let dl = (lon2 - lon1).to_radians();
     let a = (dp / 2.0).sin().powi(2) + p1.cos() * p2.cos() * (dl / 2.0).sin().powi(2);
-    2.0 * EARTH_RADIUS_M * a.sqrt().asin()
+    // Rounding can take it past 1 for places opposite each other, where there'd be no arcsine.
+    2.0 * EARTH_RADIUS_M * a.sqrt().min(1.0).asin()
 }
 
 /// The track's length, segments not joined across pauses.
@@ -25,7 +26,9 @@ pub fn track_length_m(track: &[TrackPoint]) -> f64 {
 /// kilometres to measure how far a point is off a line.
 fn local_xy(lat0: f64, lon0: f64, lat: f64, lon: f64) -> (f64, f64) {
     let k = EARTH_RADIUS_M * std::f64::consts::PI / 180.0;
-    ((lon - lon0) * k * lat0.to_radians().cos(), (lat - lat0) * k)
+    // The short way round: 179.9° to -179.9° is a step east, not a trip round the world.
+    let dlon = (lon - lon0 + 540.0).rem_euclid(360.0) - 180.0;
+    (dlon * k * lat0.to_radians().cos(), (lat - lat0) * k)
 }
 
 /// How far `p` is from the line from `a` to `b` (from the nearer end if it's
@@ -142,6 +145,10 @@ pub fn great_circle(lat1: f64, lon1: f64, lat2: f64, lon2: f64, step_m: f64) -> 
     let (p1, l1, p2, l2) = (lat1.to_radians(), lon1.to_radians(), lat2.to_radians(), lon2.to_radians());
     let delta = d / EARTH_RADIUS_M;
     let sin_delta = delta.sin();
+    if sin_delta < 1e-9 {
+        // Opposite each other: every way is as short, and none is the one.
+        return vec![(lat1, lon1), (lat2, lon2)];
+    }
     (0..=n)
         .map(|i| {
             if i == 0 {
@@ -296,6 +303,35 @@ mod tests {
         assert!(mid.0 > 52.0, "{mid:?}");
         assert_eq!(line[0], (40.64, -73.78));
         assert_eq!(*line.last().unwrap(), (51.47, -0.45));
+    }
+
+    #[test]
+    fn places_opposite_each_other_have_a_distance() {
+        let half = EARTH_RADIUS_M * std::f64::consts::PI;
+        for i in 0..2000 {
+            let (lat, lon) = (-89.0 + i as f64 * 0.089, -180.0 + i as f64 * 0.09);
+            let d = haversine_m(lat, lon, -lat, lon + 180.0);
+            assert!((d - half).abs() < 1.0, "{lat} {lon}: {d}");
+            for (a, b) in great_circle(lat, lon, -lat, lon + 180.0, 10_000.0) {
+                assert!(a.is_finite() && b.is_finite(), "{lat} {lon}");
+            }
+        }
+    }
+
+    #[test]
+    fn thinning_works_across_the_date_line() {
+        // Straight east along the equator, over 180°.
+        let t: Vec<TrackPoint> = (0..200)
+            .map(|i| {
+                let lon = 179.99 + i as f64 * 0.0001;
+                pt(0.0, if lon > 180.0 { lon - 360.0 } else { lon }, 0)
+            })
+            .collect();
+        assert_eq!(simplify(&t, 5.0).len(), 2);
+        // A bend just after it is kept.
+        let mut bent = t.clone();
+        bent.extend((1..50).map(|i| pt(i as f64 * 0.0001, t[199].lon, 0)));
+        assert_eq!(simplify(&bent, 5.0).len(), 3);
     }
 
     #[test]

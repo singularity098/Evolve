@@ -51,10 +51,19 @@ pub fn weight(kg: f64, unit: WeightUnit) -> String {
 pub fn number(v: f64, decimals: usize) -> String {
     let s = format!("{v:.decimals$}");
     if s.contains('.') {
-        s.trim_end_matches('0').trim_end_matches('.').to_string()
+        let s = s.trim_end_matches('0').trim_end_matches('.');
+        // A hair under nothing is nothing.
+        if s == "-0" { "0" } else { s }.to_string()
+    } else if s == "-0" {
+        "0".into()
     } else {
         s
     }
+}
+
+/// "1 set", "5 sets".
+fn counted(n: usize, one: &str) -> String {
+    format!("{n} {one}{}", if n == 1 { "" } else { "s" })
 }
 
 /// Thousands separated: 12,450.
@@ -104,7 +113,7 @@ pub fn pace(m: f64, secs: f64, unit: DistanceUnit) -> String {
 
 pub fn speed(m: f64, secs: f64, unit: DistanceUnit) -> String {
     if secs <= 0.0 {
-        return format!("0.0 {}/h", if unit == DistanceUnit::Km { "km" } else { "mi" });
+        return speed_text(0.0, unit);
     }
     let per_h = distance_value(m, unit) / (secs / 3600.0);
     speed_text(per_h, unit)
@@ -183,7 +192,7 @@ fn activity_line(w: &Workout, s: &Settings) -> String {
                 .map(|l| l.exercises.iter().flat_map(|e| &e.sets).filter(|s| s.done).count())
                 .unwrap_or(0);
             let vol = weight_value(w.volume_kg(), s.weight_unit);
-            format!("{dur} · {sets} sets · {} {}", grouped(vol), unit_label(s.weight_unit))
+            format!("{dur} · {} · {} {}", counted(sets, "set"), grouped(vol), unit_label(s.weight_unit))
         }
         WorkoutKind::Walk
         | WorkoutKind::Run
@@ -214,16 +223,16 @@ fn activity_line(w: &Workout, s: &Settings) -> String {
         WorkoutKind::Meditation => dur,
         WorkoutKind::Breathing if w.breath.as_ref().is_some_and(|b| b.mode != BreathMode::Holds) => {
             let n = w.breath.as_ref().map(|b| b.cycles).unwrap_or(0);
-            format!("{dur} · {n} {}", if n == 1 { "cycle" } else { "cycles" })
+            format!("{dur} · {}", counted(n as usize, "cycle"))
         }
         WorkoutKind::Breathing => {
             let rounds = w.breath.as_ref().map(|b| b.rounds.len()).unwrap_or(0);
             let best = w.breath.as_ref().map(|b| b.rounds.iter().map(|r| r.hold_secs).fold(0.0, f64::max)).unwrap_or(0.0);
-            format!("{rounds} rounds · best hold {}", duration(best))
+            format!("{} · best hold {}", counted(rounds, "round"), duration(best))
         }
         WorkoutKind::NerveGlide => {
             let sets = w.nerve.as_ref().map(|n| n.sets_done()).unwrap_or(0);
-            format!("{dur} · {sets} {}", if sets == 1 { "set" } else { "sets" })
+            format!("{dur} · {}", counted(sets as usize, "set"))
         }
     }
 }
@@ -246,6 +255,10 @@ mod tests {
         assert_eq!(speed(1609.344 * 471.1, 3600.0, DistanceUnit::Mi), "471 mph");
         assert_eq!(speed(1609.344 * 12.44, 3600.0, DistanceUnit::Mi), "12.4 mph");
         assert_eq!(speed(1_250_000.0, 3600.0, DistanceUnit::Km), "1,250 km/h");
+        assert_eq!(speed(500.0, 0.0, DistanceUnit::Mi), "0.0 mph");
+        assert_eq!(number(-0.04, 1), "0");
+        assert_eq!(number(-0.4, 0), "0");
+        assert_eq!(number(-0.06, 1), "-0.1");
         assert_eq!(speed_now(240.0, DistanceUnit::Mi), "537 mph");
         assert_eq!(speed_now(5.0, DistanceUnit::Km), "18.0 km/h");
         assert_eq!(pace_now(1609.344 / 525.0, DistanceUnit::Mi), "8:45 /mi");

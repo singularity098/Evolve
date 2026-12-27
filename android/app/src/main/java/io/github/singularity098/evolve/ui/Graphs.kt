@@ -78,7 +78,6 @@ import io.github.singularity098.evolve.core.formatHoursMinutes
 import io.github.singularity098.evolve.core.formatNumber
 import io.github.singularity098.evolve.core.kindIsFitness
 import io.github.singularity098.evolve.core.kindLabel
-import java.util.TimeZone
 import kotlin.math.abs
 
 private class MetricOption(val label: String, val metric: Metric, val exercise: Boolean = false, val kinds: List<WorkoutKind> = emptyList())
@@ -393,7 +392,7 @@ private fun GraphPage(
                 // All of a group is only its own kinds: on foot leaves the bike's distances out.
                 kinds = kind?.takeIf { it in option.kinds }?.let { listOf(it) } ?: option.kinds,
                 sinceMs = if (days == 0L) null else now - days * 86_400_000,
-                utcOffsetMin = TimeZone.getDefault().getOffset(now) / 60_000,
+                clock = clockChanges(),
             )
         )
     }
@@ -510,9 +509,8 @@ private fun LineChart(series: GraphSeries, modifier: Modifier) {
     val pad = (hi - lo) * 0.1
     lo -= pad
     hi += pad
-    // Times of day and hours are wider than numbers: the chart starts clear of them.
-    val left = if (series.format == ValueFormat.NUMBER || series.format == ValueFormat.DURATION) 52f
-    else remember(series) {
+    // The chart starts clear of the numbers beside it, however wide they are.
+    val left = remember(series, measurer) {
         (0..3).maxOf { measurer.measure(valueText(series, lo + (hi - lo) * it / 3), TextStyle(fontSize = 10.sp)).size.width } + 12f
     }
     fun xOf(t: Long, w: Float) = left + (if (pts.size == 1) 0.5f else (t - t0).toFloat() / (t1 - t0)) * (w - left - 8f)
@@ -573,7 +571,8 @@ private fun LineChart(series: GraphSeries, modifier: Modifier) {
                 "${fullText(series, p.value)} · ${shortDate(p.tMs)}",
                 TextStyle(fontSize = 12.sp, color = textColor),
             )
-            val lx = (x - label.size.width / 2).coerceIn(left, w - label.size.width)
+            // Clear of the numbers, unless large text leaves no room for that.
+            val lx = (x - label.size.width / 2).coerceAtLeast(left).coerceAtMost(w - label.size.width).coerceAtLeast(0f)
             drawText(label, topLeft = Offset(lx, 0f))
         }
     }

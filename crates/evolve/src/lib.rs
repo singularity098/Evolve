@@ -346,6 +346,20 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
     Ok(())
 }
 
+/// Where a workout's trail or heart rate is kept.
+fn workout_file(dir: &Path, folder: &str, id: &str) -> PathBuf {
+    let safe: String = id.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_').collect();
+    dir.join(folder).join(format!("{safe}.json"))
+}
+
+fn read_track(dir: &Path, id: &str) -> Vec<TrackPoint> {
+    fs::read(workout_file(dir, "tracks", id)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+}
+
+fn read_heart(dir: &Path, id: &str) -> Vec<HeartSample> {
+    fs::read(workout_file(dir, "heart", id)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+}
+
 impl Inner {
     fn data_path(&self) -> PathBuf {
         self.dir.join("data.json")
@@ -363,14 +377,10 @@ impl Inner {
         self.dir.join("session-track.ndjson")
     }
     fn track_path(&self, id: &str) -> PathBuf {
-        self.workout_file("tracks", id)
+        workout_file(&self.dir, "tracks", id)
     }
     fn heart_path(&self, id: &str) -> PathBuf {
-        self.workout_file("heart", id)
-    }
-    fn workout_file(&self, folder: &str, id: &str) -> PathBuf {
-        let safe: String = id.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_').collect();
-        self.dir.join(folder).join(format!("{safe}.json"))
+        workout_file(&self.dir, "heart", id)
     }
 
     fn save(&self) -> Result<()> {
@@ -386,7 +396,7 @@ impl Inner {
     }
 
     fn load_heart(&self, id: &str) -> Vec<HeartSample> {
-        fs::read(self.heart_path(id)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+        read_heart(&self.dir, id)
     }
 
     /// When a workout ended. Where that wasn't kept, the trail knows (the
@@ -423,13 +433,17 @@ impl Inner {
         let trimmed = self.session_mut()?.trim_after(&mut track, at);
         self.track = track;
         if trimmed {
-            let mut text = String::new();
-            for p in &self.track {
-                text += &(serde_json::to_string(p)? + "\n");
-            }
-            write_atomic(&self.session_track_path(), text.as_bytes())?;
+            self.save_session_track()?;
         }
         self.save_session()
+    }
+
+    fn save_session_track(&self) -> Result<()> {
+        let mut text = String::new();
+        for p in &self.track {
+            text += &(serde_json::to_string(p)? + "\n");
+        }
+        write_atomic(&self.session_track_path(), text.as_bytes())
     }
 
     fn save_session(&self) -> Result<()> {
@@ -444,7 +458,7 @@ impl Inner {
     }
 
     fn load_track(&self, id: &str) -> Vec<TrackPoint> {
-        fs::read(self.track_path(id)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+        read_track(&self.dir, id)
     }
 
     fn session_mut(&mut self) -> Result<&mut Session> {
@@ -531,7 +545,14 @@ impl Engine {
             if inner.session.is_some() {
                 if let Ok(text) = fs::read_to_string(inner.session_track_path()) {
                     inner.track = text.lines().filter_map(|l| serde_json::from_str(l).ok()).collect();
+                    if !text.is_empty() && !text.ends_with('\n') {
+                        // Ended halfway through a point: the next one mustn't join onto it.
+                        inner.save_session_track()?;
+                    }
                 }
+            }
+            if inner.session.as_mut().is_some_and(|s| s.catch_up(&inner.track)) {
+                inner.save_session()?;
             }
         }
         Ok(Arc::new(Engine { inner: Mutex::new(inner) }))
@@ -951,9 +972,10 @@ impl Engine {
         g.db.workouts
             .iter()
             .filter(|w| w.kind.is_fitness() && w.started_at_ms >= since_ms && w.started_at_ms < before_ms)
-            .take(limit as usize)
             .map(|w| HeartSpan { workout_id: w.id.clone(), from_ms: w.started_at_ms, to_ms: g.ended_at(w) })
             .filter(|s| s.to_ms > s.from_ms)
+            // Last, so ones with no time don't make a full page look like the end.
+            .take(limit as usize)
             .collect()
     }
 
@@ -1037,8 +1059,8 @@ impl Engine {
 
     /// The calendar's numbers for the workouts that started between the two
     /// times: a month, a year, or every year.
-    pub fn period_summary(&self, from_ms: i64, to_ms: i64, utc_offset_min: i32) -> PeriodSummary {
-        stats::period_summary(&self.lock().db, from_ms, to_ms, utc_offset_min)
+    pub fn period_summary(&self, from_ms: i64, to_ms: i64, clock: Vec<ClockChange>) -> PeriodSummary {
+        stats::period_summary(&self.lock().db, from_ms, to_ms, &clock)
     }
 
     // ------------------------------------------------------------ session
@@ -1055,7 +1077,7 @@ impl Engine {
     pub fn start_lifting(&self, routine_id: Option<String>, now_ms: i64) -> Result<Session> {
         let mut g = self.lock();
         let routine = routine_id.and_then(|id| g.db.routines.iter().find(|r| r.id == id).cloned());
-        let s = Session::lifting(routine.as_ref(), &g.db.exercises, g.db.settings.default_rest_secs, now_ms, g.db.settings.keep_screen_on);
+        let s = Session::lifting(routine.as_ref(), &g.db.exercises, now_ms, g.db.settings.keep_screen_on);
         g.start(s)
     }
 
@@ -1378,11 +1400,17 @@ impl Engine {
             ended_at_ms: Some(ended_at_ms),
             heart: None,
         };
+        let routines_before = g.db.routines.clone();
         if update_routine {
             if let Some(l) = &w.lifting {
                 if let Some(r) = l.routine_id.as_ref().and_then(|rid| g.db.routines.iter_mut().find(|r| &r.id == rid)) {
+                    // The same exercise twice (heavy, then light): the first goes with the first.
+                    let mut seen: HashMap<String, usize> = HashMap::new();
                     for re in &mut r.exercises {
-                        if let Some(done) = l.exercises.iter().find(|e| e.exercise_id == re.exercise_id) {
+                        let nth = seen.entry(re.exercise_id.clone()).or_default();
+                        let done = l.exercises.iter().filter(|e| e.exercise_id == re.exercise_id).nth(*nth);
+                        *nth += 1;
+                        if let Some(done) = done {
                             for (i, plan) in re.sets.iter_mut().enumerate() {
                                 if let Some(s) = done.sets.get(i) {
                                     plan.weight_kg = s.weight_kg;
@@ -1401,7 +1429,13 @@ impl Engine {
             write_atomic(&path, &serde_json::to_vec(&track)?)?;
         }
         g.insert_workout(w);
-        g.save()?;
+        if let Err(e) = g.save() {
+            // Still under way, to finish again: it mustn't be in the history too.
+            g.db.workouts.retain(|w| w.id != id);
+            g.db.routines = routines_before;
+            let _ = fs::remove_file(g.track_path(&id));
+            return Err(e);
+        }
         g.session = None;
         g.track.clear();
         g.save_session()?;
@@ -1419,44 +1453,43 @@ impl Engine {
 
     /// Everything, GPS tracks included, as one JSON document.
     pub fn export_json(&self, now_ms: i64) -> Result<String> {
-        let g = self.lock();
-        let tracks = g
-            .db
+        // Reading every track and writing it all out takes a while: only the copy is made with
+        // the engine held, so the app goes on meanwhile.
+        let (dir, mut db, sleep, daily_steps) = {
+            let g = self.lock();
+            (g.dir.clone(), g.db.clone(), g.sleep.clone(), g.steps.clone())
+        };
+        let tracks = db
             .workouts
             .iter()
             .filter(|w| w.gps.is_some())
-            .filter_map(|w| {
-                let t = g.load_track(&w.id);
-                (!t.is_empty()).then(|| (w.id.clone(), t))
-            })
+            .map(|w| (w.id.clone(), read_track(&dir, &w.id)))
+            .filter(|(_, t)| !t.is_empty())
             .collect();
-        let heart = g
-            .db
-            .workouts
-            .iter()
-            .filter(|w| w.heart.is_some())
-            .map(|w| (w.id.clone(), g.load_heart(&w.id)))
-            .collect();
-        let mut db = g.db.clone();
+        let heart = db.workouts.iter().filter(|w| w.heart.is_some()).map(|w| (w.id.clone(), read_heart(&dir, &w.id))).collect();
         db.version = DB_VERSION;
-        let file = ExportFile { app: "evolve".into(), exported_at_ms: now_ms, db, tracks, sleep: g.sleep.clone(), heart, daily_steps: g.steps.clone() };
+        let file = ExportFile { app: "evolve".into(), exported_at_ms: now_ms, db, tracks, sleep, heart, daily_steps };
         Ok(serde_json::to_string_pretty(&file)?)
     }
 
     /// Reads an export. `replace` wipes what's here first; otherwise what
     /// isn't here yet (by id) is added and nothing is overwritten.
     pub fn import_json(&self, json: String, replace: bool) -> Result<ImportResult> {
-        let file: ExportFile = serde_json::from_str(&json)?;
+        let mut file: ExportFile = serde_json::from_str(&json)?;
         if file.app != "evolve" {
             return Err(EvolveError::BadData { msg: "This isn't an Evolve export".into() });
         }
+        // An id twice in the file (one put together by hand, say) is one thing: the lists go by ids.
+        macro_rules! once {
+            ($($field:ident),*) => {$({
+                let mut seen = HashSet::new();
+                file.db.$field.retain(|x| seen.insert(x.id.clone()));
+            })*};
+        }
+        once!(exercises, routines, programs, body_weights, workouts);
         let mut g = self.lock();
         let mut result = ImportResult { workouts: 0, body_weights: 0, exercises: 0, routines: 0, programs: 0, sleep: 0 };
         if replace {
-            for w in &g.db.workouts {
-                let _ = fs::remove_file(g.track_path(&w.id));
-                let _ = fs::remove_file(g.heart_path(&w.id));
-            }
             let export_uri = g.db.settings.export_uri.clone();
             let mut db = file.db;
             db.settings.export_uri = export_uri;
@@ -1470,6 +1503,15 @@ impl Engine {
             }
             for (id, h) in &file.heart {
                 write_atomic(&g.heart_path(id), &serde_json::to_vec(h)?)?;
+            }
+            // What was here goes once the new is safely written.
+            for w in &g.db.workouts {
+                if !file.tracks.contains_key(&w.id) {
+                    let _ = fs::remove_file(g.track_path(&w.id));
+                }
+                if !file.heart.contains_key(&w.id) {
+                    let _ = fs::remove_file(g.heart_path(&w.id));
+                }
             }
             db.workouts.sort_by(|a, b| b.started_at_ms.cmp(&a.started_at_ms));
             db.upgrade();
@@ -1491,6 +1533,7 @@ impl Engine {
                 }};
             }
             merge!(exercises, exercises);
+            g.db.exercises.sort_by_key(|x| x.name.to_lowercase());
             merge!(routines, routines);
             merge!(programs, programs);
             merge!(body_weights, body_weights);

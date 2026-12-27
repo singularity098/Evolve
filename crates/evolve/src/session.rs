@@ -19,6 +19,23 @@ pub struct LiftingSession {
     pub rest_total_secs: u32,
 }
 
+impl LiftingSession {
+    fn to_do(&self, ex: usize) -> bool {
+        self.exercises.get(ex).is_some_and(|e| e.sets.iter().any(|s| !s.done))
+    }
+
+    /// After a change: with nothing left to do there's nothing to rest for,
+    /// and a finished exercise gives way to the next with sets to do.
+    fn settle(&mut self) {
+        let n = self.exercises.len();
+        let at = self.current as usize;
+        match (0..n).map(|k| (at + k) % n).find(|&i| self.to_do(i)) {
+            Some(next) => self.current = next as u32,
+            None => self.rest_until_ms = None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, uniffi::Record)]
 pub struct GpsLive {
     pub distance_m: f64,
@@ -69,6 +86,43 @@ pub struct GpsLive {
     /// The fix `speed_mps` is as of: an old one means it's no longer known.
     #[serde(default)]
     pub speed_at_ms: Option<i64>,
+}
+
+/// The metres and the moving seconds from one point of the trail to the next;
+/// None across a pause.
+fn step_between(a: &TrackPoint, b: &TrackPoint) -> Option<(f64, f64)> {
+    if a.seg != b.seg {
+        return None;
+    }
+    let d = geo::haversine_m(a.lat, a.lon, b.lat, b.lon);
+    let dt = (b.t_ms - a.t_ms).max(0) as f64 / 1000.0;
+    // Long gaps (standing still, then moving) count at walking pace.
+    Some((d, if dt <= 30.0 { dt } else { (d / 1.3).min(dt) }))
+}
+
+impl GpsLive {
+    /// Adds a point of the trail to the stats, `last` being the one before.
+    fn count(&mut self, last: Option<&TrackPoint>, p: &TrackPoint) {
+        if let Some((d, secs)) = last.and_then(|l| step_between(l, p)) {
+            self.distance_m += d;
+            self.moving_secs += secs;
+        }
+        self.climb(p.alt);
+        self.points += 1;
+    }
+
+    fn climb(&mut self, alt: Option<f64>) {
+        let Some(alt) = alt else { return };
+        match self.ele_ref {
+            None => self.ele_ref = Some(alt),
+            Some(r) if alt - r > 4.0 => {
+                self.elevation_gain_m += alt - r;
+                self.ele_ref = Some(alt);
+            }
+            Some(r) if r - alt > 4.0 => self.ele_ref = Some(alt),
+            _ => {}
+        }
+    }
 }
 
 /// The fastest pace, in m/s, a workout of this kind keeps up: anything
@@ -224,7 +278,7 @@ impl Session {
         }
     }
 
-    pub fn lifting(routine: Option<&Routine>, library: &[Exercise], default_rest: u32, now_ms: i64, screen: bool) -> Session {
+    pub fn lifting(routine: Option<&Routine>, library: &[Exercise], now_ms: i64, screen: bool) -> Session {
         let mut s = Session::new(WorkoutKind::Lifting, now_ms, screen);
         let exercises = routine
             .map(|r| {
@@ -236,7 +290,7 @@ impl Session {
                             exercise_id: ex.id.clone(),
                             name: ex.name.clone(),
                             equipment: ex.equipment,
-                            rest_secs: if re.rest_secs == 0 { default_rest } else { re.rest_secs },
+                            rest_secs: re.rest_secs,
                             sets: re
                                 .sets
                                 .iter()
@@ -337,6 +391,8 @@ impl Session {
                 g.fast_since_ms = None;
                 g.auto_paused = false;
                 g.still_since_ms = None;
+                // Height gained while paused (a ski lift, a drive up) isn't climbed.
+                g.ele_ref = None;
                 if g.back_at_start {
                     // Going on from the start: it must go away and come back again to pause again.
                     g.back_at_start = false;
@@ -376,37 +432,38 @@ impl Session {
 
     // ------------------------------------------------------------ lifting
 
+    /// A set done with `reps`: the rest after it starts, and its exercise is
+    /// the current one (or the next with sets to do, if it was the last).
+    /// One already done only has its reps put right.
     pub fn complete_set(&mut self, ex: usize, set: usize, reps: u32, now_ms: i64) {
         let Some(l) = self.lifting.as_mut() else { return };
         let Some(e) = l.exercises.get_mut(ex) else { return };
         let rest = e.rest_secs;
         let Some(s) = e.sets.get_mut(set) else { return };
         s.reps = reps;
-        s.done = true;
-        s.done_at_ms = Some(now_ms);
-        let exercise_done = e.sets.iter().all(|s| s.done);
-        let all_done = l.exercises.iter().all(|e| e.sets.iter().all(|s| s.done));
-        if all_done {
-            l.rest_until_ms = None;
+        if s.done {
             return;
         }
-        l.rest_until_ms = Some(now_ms + rest as i64 * 1000);
+        s.done = true;
+        s.done_at_ms = Some(now_ms);
+        l.current = ex as u32;
+        l.rest_until_ms = (rest > 0).then_some(now_ms + rest as i64 * 1000);
         l.rest_total_secs = rest;
-        if exercise_done {
-            // On to the next exercise with sets to do.
-            let n = l.exercises.len();
-            if let Some(next) = (1..=n).map(|k| (ex + k) % n).find(|&i| l.exercises[i].sets.iter().any(|s| !s.done)) {
-                l.current = next as u32;
-            }
-        }
+        l.settle();
     }
 
     pub fn undo_set(&mut self, ex: usize, set: usize) {
         let Some(l) = self.lifting.as_mut() else { return };
-        if let Some(s) = l.exercises.get_mut(ex).and_then(|e| e.sets.get_mut(set)) {
+        let latest = l.exercises.iter().flat_map(|e| &e.sets).filter_map(|s| s.done_at_ms).max();
+        if let Some(s) = l.exercises.get_mut(ex).and_then(|e| e.sets.get_mut(set)).filter(|s| s.done) {
+            if s.done_at_ms == latest {
+                // The rest was this set's.
+                l.rest_until_ms = None;
+            }
             s.done = false;
             s.done_at_ms = None;
             s.reps = s.target_reps;
+            l.current = ex as u32;
         }
     }
 
@@ -434,17 +491,19 @@ impl Session {
     }
 
     pub fn add_set(&mut self, ex: usize) {
-        if let Some(e) = self.lifting.as_mut().and_then(|l| l.exercises.get_mut(ex)) {
+        let Some(l) = self.lifting.as_mut() else { return };
+        if let Some(e) = l.exercises.get_mut(ex) {
             let last = e.sets.last().cloned().unwrap_or(SetLog { target_reps: 10, reps: 10, weight_kg: 0.0, done: false, done_at_ms: None });
             e.sets.push(SetLog { reps: last.target_reps, done: false, done_at_ms: None, ..last });
+            l.settle();
         }
     }
 
     pub fn remove_set(&mut self, ex: usize, set: usize) {
-        if let Some(e) = self.lifting.as_mut().and_then(|l| l.exercises.get_mut(ex)) {
-            if set < e.sets.len() {
-                e.sets.remove(set);
-            }
+        let Some(l) = self.lifting.as_mut() else { return };
+        if let Some(e) = l.exercises.get_mut(ex).filter(|e| set < e.sets.len()) {
+            e.sets.remove(set);
+            l.settle();
         }
     }
 
@@ -465,7 +524,12 @@ impl Session {
         if let Some(l) = self.lifting.as_mut() {
             if ex < l.exercises.len() {
                 l.exercises.remove(ex);
+                if l.current as usize > ex {
+                    // The same exercise as before, now one place earlier.
+                    l.current -= 1;
+                }
                 l.current = l.current.min(l.exercises.len().saturating_sub(1) as u32);
+                l.settle();
             }
         }
     }
@@ -494,8 +558,6 @@ impl Session {
             g.start_lat = Some(p.lat);
             g.start_lon = Some(p.lon);
         }
-        g.last_lat = Some(p.lat);
-        g.last_lon = Some(p.lon);
 
         // The pace over the last ten seconds or more. Too fast for long (the
         // hike's over and the car's driving home) pauses the workout as of
@@ -507,6 +569,8 @@ impl Session {
                 return None; // a bad fix: it mustn't set the pace either
             }
         }
+        g.last_lat = Some(p.lat);
+        g.last_lon = Some(p.lon);
         let pace = g.recent.iter().rev().find(|f| p.t_ms - f.t_ms >= PACE_WINDOW_MS).map(|f| {
             (f.t_ms, geo::haversine_m(f.lat, f.lon, p.lat, p.lon) / ((p.t_ms - f.t_ms) as f64 / 1000.0))
         });
@@ -561,32 +625,36 @@ impl Session {
                 } else {
                     let dt = (p.t_ms - l.t_ms).max(0) as f64 / 1000.0;
                     // A jump faster than any human leg or bike (or car) is a bad fix.
-                    if dt > 0.0 && d / dt > max_jump_mps(kind) {
-                        return None;
-                    }
-                    g.distance_m += d;
-                    // Long gaps (standing still, then moving) count at walking pace.
-                    g.moving_secs += if dt <= 30.0 { dt } else { (d / 1.3).min(dt) };
-                    true
+                    !(dt > 0.0 && d / dt > max_jump_mps(kind))
                 }
             }
         };
         if !accept {
             return None;
         }
-        if let Some(alt) = p.alt {
-            match g.ele_ref {
-                None => g.ele_ref = Some(alt),
-                Some(r) if alt - r > 4.0 => {
-                    g.elevation_gain_m += alt - r;
-                    g.ele_ref = Some(alt);
-                }
-                Some(r) if r - alt > 4.0 => g.ele_ref = Some(alt),
-                _ => {}
+        g.count(last, &p);
+        Some(p)
+    }
+
+    /// Counts the trail's points the stats don't have yet: they're saved only
+    /// now and then, the trail with every point, so an app ended by Android
+    /// comes back a few points behind. True if there were any.
+    pub fn catch_up(&mut self, track: &[TrackPoint]) -> bool {
+        let Some(g) = self.gps.as_mut() else { return false };
+        let from = g.points as usize;
+        for i in from..track.len() {
+            let p = &track[i];
+            g.count(i.checked_sub(1).map(|k| &track[k]), p);
+            g.last_lat = Some(p.lat);
+            g.last_lon = Some(p.lon);
+            if let (Some(lat), Some(lon)) = (g.start_lat, g.start_lon) {
+                g.farthest_m = g.farthest_m.max(geo::haversine_m(lat, lon, p.lat, p.lon));
+            } else {
+                g.start_lat = Some(p.lat);
+                g.start_lon = Some(p.lon);
             }
         }
-        g.points += 1;
-        Some(p)
+        from < track.len()
     }
 
     /// Takes the trail's points after `t_ms` back off it, and their distance
@@ -598,12 +666,23 @@ impl Session {
             let p = track.pop().unwrap();
             trimmed = true;
             g.points = g.points.saturating_sub(1);
-            if let Some(prev) = track.last().filter(|l| l.seg == p.seg) {
-                let d = geo::haversine_m(prev.lat, prev.lon, p.lat, p.lon);
-                let dt = (p.t_ms - prev.t_ms).max(0) as f64 / 1000.0;
+            if let Some((d, secs)) = track.last().and_then(|prev| step_between(prev, &p)) {
                 g.distance_m = (g.distance_m - d).max(0.0);
-                g.moving_secs = (g.moving_secs - if dt <= 30.0 { dt } else { (d / 1.3).min(dt) }).max(0.0);
+                g.moving_secs = (g.moving_secs - secs).max(0.0);
             }
+        }
+        if trimmed {
+            // The climb is told from the whole way: again, without what went.
+            let mut climbed = GpsLive::default();
+            let mut seg = None;
+            for p in track.iter() {
+                if seg.replace(p.seg) != Some(p.seg) {
+                    climbed.ele_ref = None;
+                }
+                climbed.climb(p.alt);
+            }
+            g.elevation_gain_m = g.elevation_gain_m.min(climbed.elevation_gain_m);
+            g.ele_ref = climbed.ele_ref;
         }
         if let Some(l) = track.last() {
             g.last_lat = Some(l.lat);
