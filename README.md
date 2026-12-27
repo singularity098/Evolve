@@ -28,7 +28,7 @@ anything, and sends nothing about you.
 Six tabs along the bottom, and a swipe sideways moves between them (except
 on a GPS activity's map, which takes the drag for itself):
 
-* **Home**: the date, and under it on one line this week's count, your streak
+* **Home**: a greeting and the date, and under them on one line this week's count, your streak
   (days in a row with an activity) and your latest body weight. Choose
   today's activity, gathered in groups that open with a tap on their
   heading (all folded away when the app starts): *Body* (weights, nerve

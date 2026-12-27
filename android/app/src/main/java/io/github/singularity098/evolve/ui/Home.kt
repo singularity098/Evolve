@@ -62,6 +62,7 @@ import io.github.singularity098.evolve.core.kindIsFitness
 import io.github.singularity098.evolve.core.kindLabel
 import io.github.singularity098.evolve.core.kindUsesGps
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.temporal.TemporalAdjusters
 
 private fun tileLabel(k: WorkoutKind) = when (k) {
@@ -149,13 +150,27 @@ fun HomeScreen(store: Store, host: Host, sleepOpen: Boolean, onSleepOpen: (Boole
         columns = GridCells.Fixed(2),
         modifier = Modifier.fillMaxSize().statusBarsPadding(),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item(span = { GridItemSpan(2) }) {
-            Row(Modifier.padding(bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.padding(top = 4.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text(dateYearLabel(System.currentTimeMillis()), style = MaterialTheme.typography.titleLarge)
+                    val hour = LocalTime.now().hour
+                    Text(
+                        when {
+                            hour < 5 -> "Good night"
+                            hour < 12 -> "Good morning"
+                            hour < 18 -> "Good afternoon"
+                            else -> "Good evening"
+                        },
+                        style = MaterialTheme.typography.headlineSmall,
+                    )
+                    Text(
+                        dateYearLabel(System.currentTimeMillis()),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                     val bright = SpanStyle(color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Medium)
                     Text(
                         buildAnnotatedString {
@@ -169,16 +184,17 @@ fun HomeScreen(store: Store, host: Host, sleepOpen: Boolean, onSleepOpen: (Boole
                                 append(" ${unitLabel(s)}")
                             }
                         },
+                        Modifier.padding(top = 6.dp),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                Image(painterResource(R.drawable.evolve_logo), null, Modifier.padding(start = 12.dp).size(40.dp))
+                Image(painterResource(R.drawable.evolve_logo), null, Modifier.padding(start = 12.dp).size(48.dp))
             }
         }
         item(span = { GridItemSpan(2) }) {
             // Side by side; one alone takes the whole width.
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 SleepCard(store, version, s.sleepGoalMin, Modifier.weight(1f)) { onSleepOpen(true) }
                 StepsCard(store, host, version, Modifier.weight(1f))
             }
