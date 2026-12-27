@@ -178,18 +178,28 @@ fun HomeScreen(store: Store, host: Host, sleepOpen: Boolean, onSleepOpen: (Boole
                             append(" this week  ·  ")
                             withStyle(bright) { append("$streak") }
                             append("-day streak")
-                            weights.firstOrNull()?.let {
-                                append("  ·  ")
-                                withStyle(bright) { append(weightNumber(it.weightKg, s)) }
-                                append(" ${unitLabel(s)}")
-                            }
                         },
                         Modifier.padding(top = 6.dp),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    // The last weigh-in, on its own line; a tap enters today's.
+                    weights.firstOrNull()?.let {
+                        Text(
+                            buildAnnotatedString {
+                                withStyle(bright) { append(weightNumber(it.weightKg, s)) }
+                                append(" ${unitLabel(s)}")
+                            },
+                            Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable(onClickLabel = "Enter body weight") { weighIn = true }
+                                .padding(top = 2.dp, bottom = 4.dp, end = 12.dp),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
-                Image(painterResource(R.drawable.evolve_logo), null, Modifier.padding(start = 12.dp).size(48.dp))
+                Image(painterResource(R.drawable.evolve_logo), null, Modifier.padding(start = 12.dp).size(72.dp))
                 // What's logged by hand rather than started: weight and past activities.
                 Box(Modifier.align(Alignment.Top)) {
                     IconButton(onClick = { logMenu = true }) {
