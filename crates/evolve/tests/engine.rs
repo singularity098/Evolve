@@ -1090,6 +1090,36 @@ fn sleep_averages_by_week_month_and_year() {
 }
 
 #[test]
+fn sleep_periods_average_each_week_month_and_year() {
+    use SleepStageKind::*;
+    let (_d, e) = engine();
+    assert!(e.sleep_periods(SleepSpan::Week).is_empty());
+    let sunday = 1_699_747_200_000 / (24 * HOUR); // 2023-11-12
+    let woken = |id: &str, day: i64, stages: &[(SleepStageKind, i64)]| sleep_of(id, (day - 1) * 24 * HOUR + 23 * HOUR, stages);
+    e.put_sleep(vec![
+        woken("last year", sunday - 330, &[(Light, 600)]), // 2022-12-17
+        woken("saturday", sunday - 1, &[(Light, 200), (Deep, 100), (Rem, 60)]),
+        woken("sunday", sunday, &[(Light, 300), (Deep, 60), (Awake, 10), (Rem, 60)]),
+        // Only the times: it counts for the time asleep, not for the stages.
+        woken("monday", sunday + 1, &[(Asleep, 480)]),
+        sleep_of("nap", (sunday + 1) * 24 * HOUR + 14 * HOUR, &[(Light, 40)]),
+    ])
+    .unwrap();
+
+    let weeks = e.sleep_periods(SleepSpan::Week);
+    assert_eq!(weeks.iter().map(|w| (w.first_day, w.nights)).collect::<Vec<_>>(), vec![(sunday - 330 - 6, 1), (sunday - 7, 1), (sunday, 2)]);
+    let w = &weeks[2];
+    assert_eq!(w.last_night_id, "monday");
+    assert_eq!(w.asleep_secs, 450.0 * 60.0);
+    assert_eq!((w.deep_secs, w.light_secs, w.rem_secs), (Some(3600.0), Some(300.0 * 60.0), Some(3600.0)));
+
+    // 2022-12-01 and 2023-11-01, then 2022-01-01 and 2023-01-01.
+    let firsts = |span| e.sleep_periods(span).iter().map(|p| (p.first_day, p.nights)).collect::<Vec<_>>();
+    assert_eq!(firsts(SleepSpan::Month), vec![(19327, 1), (19662, 3)]);
+    assert_eq!(firsts(SleepSpan::Year), vec![(18993, 1), (19358, 3)]);
+}
+
+#[test]
 fn graph_cards_come_in_groups() {
     let (_d, e) = engine();
     const DAY: i64 = 24 * HOUR;

@@ -121,6 +121,32 @@ pub struct SleepAverages {
     pub year: SleepAverage,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum SleepSpan {
+    /// From Sunday.
+    Week,
+    Month,
+    Year,
+}
+
+/// One week, month or year of nights, averaged a night (naps left out).
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct SleepPeriod {
+    /// Its first day, in days since 1970-01-01.
+    pub first_day: i64,
+    pub nights: u32,
+    /// The latest night in it.
+    pub last_night_id: String,
+    pub asleep_secs: f64,
+    pub score: Option<f64>,
+    /// The stages, over the nights that have them (None if none do). Sleep of
+    /// unknown depth counts as light, so these three add up to a night's sleep.
+    pub deep_secs: Option<f64>,
+    pub light_secs: Option<f64>,
+    pub rem_secs: Option<f64>,
+    pub awake_secs: Option<f64>,
+}
+
 impl SleepSession {
     /// Its stages in order, inside its times and not overlapping.
     fn tidy(mut self) -> Self {
@@ -345,20 +371,64 @@ pub fn nights(sessions: &[SleepSession], goal_min: u32) -> Vec<SleepNight> {
     out
 }
 
+fn mean(v: impl Iterator<Item = f64>) -> Option<f64> {
+    let (sum, n) = v.fold((0.0, 0u32), |(sum, n), x| (sum + x, n + 1));
+    (n > 0).then(|| sum / n as f64)
+}
+
+/// The Sunday on or before a day. 1970-01-01 was a Thursday.
+fn sunday_of(day: i64) -> i64 {
+    day - (day + 4).rem_euclid(7)
+}
+
+/// The weeks, months or years that have nights, averaged, oldest first. A
+/// night counts on the day it was woken up from.
+pub fn periods(nights: &[SleepNight], span: SleepSpan) -> Vec<SleepPeriod> {
+    let first_day = |day: i64| {
+        let (_, m, d) = crate::geo::civil_from_days(day);
+        let month = day - (d as i64 - 1);
+        match span {
+            SleepSpan::Week => sunday_of(day),
+            SleepSpan::Month => month,
+            // Back a month at a time, to January's first.
+            SleepSpan::Year => (1..m).fold(month, |at, _| at - crate::geo::civil_from_days(at - 1).2 as i64),
+        }
+    };
+    let mut by_period: std::collections::BTreeMap<i64, Vec<&SleepNight>> = Default::default();
+    for n in nights.iter().filter(|n| !n.nap) {
+        by_period.entry(first_day(wake_day(n))).or_default().push(n);
+    }
+    by_period
+        .into_iter()
+        .filter_map(|(first_day, these)| {
+            let staged = || these.iter().filter_map(|n| Some((n.asleep_secs, n.deep_secs?, n.rem_secs?)));
+            Some(SleepPeriod {
+                first_day,
+                nights: these.len() as u32,
+                last_night_id: these.iter().max_by_key(|n| n.ended_at_ms)?.id.clone(),
+                asleep_secs: mean(these.iter().map(|n| n.asleep_secs))?,
+                score: mean(these.iter().filter_map(|n| n.score.as_ref()).map(|s| s.total as f64)),
+                deep_secs: mean(staged().map(|s| s.1)),
+                light_secs: mean(staged().map(|(asleep, deep, rem)| asleep - deep - rem)),
+                rem_secs: mean(staged().map(|s| s.2)),
+                awake_secs: mean(these.iter().filter_map(|n| n.awake_secs)),
+            })
+        })
+        .collect()
+}
+
 /// Averages of the week (from Sunday), month and year that `now_ms` is in. A
 /// night counts on the day it was woken up from.
 pub fn averages(nights: &[SleepNight], now_ms: i64, utc_offset_min: i32) -> SleepAverages {
     let today = (now_ms + utc_offset_min as i64 * MIN).div_euclid(DAY);
     let (y, m, _) = crate::geo::civil_from_days(today);
-    // 1970-01-01 was a Thursday.
-    let sunday = today - (today + 4).rem_euclid(7);
+    let sunday = sunday_of(today);
     let of = |inside: &dyn Fn(i64) -> bool| {
         let these: Vec<&SleepNight> = nights.iter().filter(|n| !n.nap && wake_day(n) <= today && inside(wake_day(n))).collect();
-        let mean = |v: Vec<f64>| (!v.is_empty()).then(|| v.iter().sum::<f64>() / v.len() as f64);
         SleepAverage {
             nights: these.len() as u32,
-            asleep_secs: mean(these.iter().map(|n| n.asleep_secs).collect()),
-            score: mean(these.iter().filter_map(|n| n.score.as_ref()).map(|s| s.total as f64).collect()),
+            asleep_secs: mean(these.iter().map(|n| n.asleep_secs)),
+            score: mean(these.iter().filter_map(|n| n.score.as_ref()).map(|s| s.total as f64)),
         }
     };
     SleepAverages {

@@ -93,6 +93,8 @@ fun EvolveRoot(store: Store, host: Host) {
         var openWorkout by rememberSaveable { mutableStateOf<String?>(null) }
         // A saved GPS workout's map, opened full screen.
         var historyMap by rememberSaveable { mutableStateOf(false) }
+        // Sleep, opened from Home and shown in its place.
+        var sleepOpen by rememberSaveable { mutableStateOf(false) }
         val snackbar = remember { SnackbarHostState() }
 
         LaunchedEffect(hasSession) {
@@ -160,7 +162,14 @@ fun EvolveRoot(store: Store, host: Host) {
                             NavigationBarItem(
                                 selected = tab == t,
                                 enabled = enabled,
-                                onClick = { tab = t },
+                                onClick = {
+                                    // Home is always the main screen, whatever was open over it.
+                                    if (t == Tab.Home) {
+                                        sleepOpen = false
+                                        store.drawingRoute.value = false
+                                    }
+                                    tab = t
+                                },
                                 icon = {
                                     if (tab == t) PaintedIcon(t.icon, Modifier.size(24.dp), t.label)
                                     else Icon(t.icon, t.label, Modifier.size(24.dp))
@@ -200,7 +209,7 @@ fun EvolveRoot(store: Store, host: Host) {
                     key = { pagesNow.getOrNull(it)?.name ?: "page-$it" },
                 ) { i ->
                     when (pagesNow.getOrNull(i)) {
-                        Tab.Home -> HomeScreen(store, host)
+                        Tab.Home -> HomeScreen(store, host, sleepOpen) { sleepOpen = it }
                         Tab.Workout -> session?.let { InProgressScreen(store, it) }
                         Tab.History -> HistoryScreen(
                             store, host, openWorkout,

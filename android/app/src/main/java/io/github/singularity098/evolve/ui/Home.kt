@@ -85,7 +85,7 @@ private val SortChoices = listOf(
 )
 
 @Composable
-fun HomeScreen(store: Store, host: Host) {
+fun HomeScreen(store: Store, host: Host, sleepOpen: Boolean, onSleepOpen: (Boolean) -> Unit) {
     val library by store.library.collectAsStateWithLifecycle()
     val session by store.session.collectAsStateWithLifecycle()
     val version by store.historyVersion.collectAsStateWithLifecycle()
@@ -96,7 +96,6 @@ fun HomeScreen(store: Store, host: Host) {
     var manual by remember { mutableStateOf<WorkoutKind?>(null) }
     var sortMenu by remember { mutableStateOf(false) }
     var arranging by remember { mutableStateOf(false) }
-    var sleepOpen by rememberSaveable { mutableStateOf(false) }
     var pastMenu by remember { mutableStateOf(false) }
 
     val today = LocalDate.now()
@@ -137,12 +136,12 @@ fun HomeScreen(store: Store, host: Host) {
     LaunchedEffect(pendingStart) {
         val k = pendingStart ?: return@LaunchedEffect
         store.pendingStart.value = null
-        sleepOpen = false
+        onSleepOpen(false)
         pick(k)
     }
 
     if (sleepOpen) {
-        SleepScreen(store, host, onClose = { sleepOpen = false })
+        SleepScreen(store, host, onClose = { onSleepOpen(false) })
         return
     }
 
@@ -190,7 +189,7 @@ fun HomeScreen(store: Store, host: Host) {
                 }
             }
         }
-        item(span = { GridItemSpan(2) }) { SleepCard(store, version, s.sleepGoalMin) { sleepOpen = true } }
+        item(span = { GridItemSpan(2) }) { SleepCard(store, version, s.sleepGoalMin) { onSleepOpen(true) } }
         session?.let { live ->
             item(span = { GridItemSpan(2) }) {
                 Panel(Modifier.fillMaxWidth(), onClick = { store.say("Swipe or tap In progress below") }) {

@@ -212,12 +212,19 @@ your exports.
 The card opens your last 14 nights side by side: a bar each, split into deep,
 light and REM, against your goal. Tap a bar to see that night (last night, to
 begin with): its stages through the night, from awake at the top to deep at the
-bottom, how long each lasted, and how it compares with the average. Then come
+bottom, how long each lasted, and how it compares with the average. **Weeks**,
+**Months** and **Years** above the bars make each bar the average night of a
+week (from Sunday), a month or a year; tap one for its averages, and change tab
+to zoom in or out around it. Then come
 the averages for this week (from Sunday), this month and this year; times
 woken, efficiency, and the heart rate, blood oxygen and breathing rate if the
 watch shares them; and what made the score. Every night (and nap) is listed
 below; tap an older one and the bars go back to the two weeks before it. Without the older-data permission Health Connect
 gives the 30 days before it was connected.
+
+The stages come from the watch's app too. If a night says none were shared,
+OHealth put only its times in Health Connect: look at the same night there
+(Data and access, Sleep) to see what it holds.
 
 Sleep in two parts is one night: up for an hour or less, or, once you've
 slept two hours, up for as long as five hours and asleep again before noon.

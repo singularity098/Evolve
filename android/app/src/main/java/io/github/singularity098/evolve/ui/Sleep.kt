@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -61,12 +62,16 @@ import io.github.singularity098.evolve.SleepSync
 import io.github.singularity098.evolve.Store
 import io.github.singularity098.evolve.core.SleepAverages
 import io.github.singularity098.evolve.core.SleepNight
+import io.github.singularity098.evolve.core.SleepPeriod
 import io.github.singularity098.evolve.core.SleepScore
+import io.github.singularity098.evolve.core.SleepSpan
 import io.github.singularity098.evolve.core.SleepStageKind
 import io.github.singularity098.evolve.core.formatHoursMinutes
 import io.github.singularity098.evolve.core.formatNumber
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
+import java.time.temporal.TemporalAdjusters
 import java.util.Locale
 import java.util.TimeZone
 import kotlin.math.abs
@@ -149,7 +154,12 @@ fun SleepScreen(store: Store, host: Host, onClose: () -> Unit) {
         val now = System.currentTimeMillis()
         value = store.ask { sleepAverages(now, TimeZone.getDefault().getOffset(now) / 60_000) }
     }
+    val periods by produceState<Map<SleepZoom, List<SleepPeriod>>>(emptyMap(), version, goal) {
+        value = store.ask { SleepZoom.entries.mapNotNull { z -> z.span?.let { z to sleepPeriods(it) } }.toMap() } ?: emptyMap()
+    }
+    // The night shown. The week, month or year shown is the one it's in, so a tab zooms in or out around it.
     var picked by rememberSaveable { mutableStateOf<String?>(null) }
+    var zoom by rememberSaveable { mutableStateOf(SleepZoom.NIGHTS) }
     val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
 
@@ -174,18 +184,25 @@ fun SleepScreen(store: Store, host: Host, onClose: () -> Unit) {
                 }
                 return@LazyColumn
             }
-            val around = nightsAround(all, shown)
-            if (around.nights.isNotEmpty()) {
-                item(key = "nights") { NightsPanel(around, shown.id, goal.toInt()) { picked = it.id } }
+            val bars = barsAround(zoom, all.filter { !it.nap }, periods[zoom].orEmpty(), wakeDay(shown))
+            if (bars.known.isNotEmpty()) {
+                item(key = "zoom") { RangePicker(zoom.label, { l -> zoom = SleepZoom.entries.first { it.label == l } }, options = SleepZoom.entries.map { it.label }) }
+                item(key = "nights") { BarsPanel(bars, goal.toInt()) { picked = it } }
             }
-            item(key = "night") { NightPanel(shown, around.average.takeIf { around.nights.size > 1 && !shown.nap }) }
+            val period = if (zoom == SleepZoom.NIGHTS) null else bars.known.find { it.start == bars.shown }?.period
+            if (period != null) {
+                item(key = "period") { PeriodPanel(period, periodTitle(zoom, bars.shown), bars.average.takeIf { bars.known.size > 1 }) }
+            } else {
+                item(key = "night") { NightPanel(shown, bars.average.takeIf { zoom == SleepZoom.NIGHTS && bars.known.size > 1 && !shown.nap }) }
+            }
             averages?.takeIf { it.year.nights > 0u }?.let { a -> item(key = "averages") { Averages(a) } }
-            item(key = "numbers") { NumbersPanel(shown) }
-            shown.score?.let { s -> item(key = "score") { ScorePanel(s) } }
+            if (period == null) item(key = "numbers") { NumbersPanel(shown) }
+            if (period == null) shown.score?.let { s -> item(key = "score") { ScorePanel(s) } }
             item(key = "history") { SectionTitle("History", Modifier.padding(start = 0.dp)) }
             items(all, key = { it.id }) { n ->
-                NightRow(n, n.id == shown.id) {
+                NightRow(n, period == null && n.id == shown.id) {
                     picked = n.id
+                    zoom = SleepZoom.NIGHTS
                     scope.launch { list.animateScrollToItem(0) }
                 }
             }
@@ -216,50 +233,123 @@ private fun Connect(status: SleepSync.Status, host: Host) {
     }
 }
 
-private const val DaysShown = 14
+/** What a bar stands for: a night, or the average night of a week, month or year. */
+private enum class SleepZoom(val label: String, val span: SleepSpan?, val shown: Int) {
+    NIGHTS("Nights", null, 14),
+    WEEKS("Weeks", SleepSpan.WEEK, 12),
+    MONTHS("Months", SleepSpan.MONTH, 12),
+    YEARS("Years", SleepSpan.YEAR, 6);
+
+    /** The first day of the bar that [d] is in. */
+    fun startOf(d: LocalDate): LocalDate = when (this) {
+        NIGHTS -> d
+        WEEKS -> d.with(TemporalAdjusters.previousOrSame(WeekStart))
+        MONTHS -> d.withDayOfMonth(1)
+        YEARS -> d.withDayOfYear(1)
+    }
+
+    fun back(d: LocalDate, bars: Int): LocalDate = d.minus(
+        bars.toLong(),
+        when (this) {
+            NIGHTS -> ChronoUnit.DAYS
+            WEEKS -> ChronoUnit.WEEKS
+            MONTHS -> ChronoUnit.MONTHS
+            YEARS -> ChronoUnit.YEARS
+        },
+    )
+}
 
 /** The day a night belongs to: the one it was woken up from on, where it was slept. */
 private fun wakeDay(n: SleepNight): LocalDate =
     LocalDate.ofEpochDay(Math.floorDiv(n.endedAtMs + n.utcOffsetMin * 60_000L, 86_400_000L))
 
-/** Two weeks of nights, by day: a day without one keeps its place. */
-private class Around(val last: LocalDate, val latest: Boolean, val nights: Map<LocalDate, SleepNight>) {
-    val average = if (nights.isEmpty()) 0.0 else nights.values.map { it.asleepSecs }.average()
-    val days = (DaysShown - 1L downTo 0L).map { last.minusDays(it) }
+/** One bar; [nightId] is what a tap picks: the night, or the latest one in the [period]. */
+private class SleepBar(
+    val start: LocalDate,
+    val nightId: String,
+    val nights: Int,
+    val asleep: Double,
+    val deep: Double?,
+    val rem: Double?,
+    /** The time asleep of the nights that [deep] and [rem] are from. */
+    val stagedAsleep: Double,
+    val period: SleepPeriod?,
+)
+
+/** A row of bars, by their first days: one without nights keeps its place. */
+private class Bars(val zoom: SleepZoom, val starts: List<LocalDate>, val latest: Boolean, val shown: LocalDate, val known: List<SleepBar>) {
+    /** A night's average over all of them. */
+    val average = if (known.isEmpty()) 0.0 else known.sumOf { it.asleep * it.nights } / known.sumOf { it.nights }
 }
 
-/** The latest two weeks if [shown] is in them, or else the two that end with it. Naps are left out. */
-private fun nightsAround(all: List<SleepNight>, shown: SleepNight): Around {
-    val nights = all.filter { !it.nap }
-    val newest = nights.maxOfOrNull(::wakeDay) ?: wakeDay(shown)
-    val day = wakeDay(shown)
-    val latest = day > newest.minusDays(DaysShown.toLong())
-    val last = if (latest) newest else day
-    val first = last.minusDays(DaysShown - 1L)
-    return Around(last, latest, nights.filter { wakeDay(it) in first..last }.associateBy(::wakeDay))
+/** The latest bars if [day] is in them, or else the ones that end with it. */
+private fun barsAround(zoom: SleepZoom, nights: List<SleepNight>, periods: List<SleepPeriod>, day: LocalDate): Bars {
+    val all = if (zoom == SleepZoom.NIGHTS) {
+        nights.map { SleepBar(wakeDay(it), it.id, 1, it.asleepSecs, it.deepSecs, it.remSecs, it.asleepSecs, null) }
+    } else {
+        periods.map {
+            val staged = (it.deepSecs ?: 0.0) + (it.lightSecs ?: 0.0) + (it.remSecs ?: 0.0)
+            SleepBar(LocalDate.ofEpochDay(it.firstDay), it.lastNightId, it.nights.toInt(), it.asleepSecs, it.deepSecs, it.remSecs, staged, it)
+        }
+    }
+    val shown = zoom.startOf(day)
+    val newest = all.maxOfOrNull { it.start } ?: shown
+    val latest = shown > zoom.back(newest, zoom.shown)
+    val last = if (latest) newest else shown
+    val starts = (zoom.shown - 1 downTo 0).map { zoom.back(last, it) }
+    return Bars(zoom, starts, latest, shown, all.filter { it.start in starts.first()..last })
 }
 
 private val DayMonth = DateTimeFormatter.ofPattern("MMM d")
+private val ShortMonth = DateTimeFormatter.ofPattern("MMM")
+private val MonthYear = DateTimeFormatter.ofPattern("MMMM yyyy")
+private val ShortMonthYear = DateTimeFormatter.ofPattern("MMM yyyy")
 
-/** A bar a night, in its stages, against the goal: tap one to open it. */
+/** "Dec 20 – Dec 26", "December 2026" or "2026". */
+private fun periodTitle(zoom: SleepZoom, start: LocalDate): String = when (zoom) {
+    SleepZoom.NIGHTS -> DayMonth.format(start)
+    SleepZoom.WEEKS -> "${DayMonth.format(start)} – ${DayMonth.format(start.plusDays(6))}"
+    SleepZoom.MONTHS -> MonthYear.format(start)
+    SleepZoom.YEARS -> "${start.year}"
+}
+
+private fun barsTitle(b: Bars): String {
+    val (first, last) = b.starts.first() to b.starts.last()
+    return when {
+        b.latest -> "Last ${b.zoom.shown} ${b.zoom.label.lowercase()}"
+        b.zoom == SleepZoom.NIGHTS -> "${DayMonth.format(first)} – ${DayMonth.format(last)}"
+        b.zoom == SleepZoom.WEEKS -> "${DayMonth.format(first)} – ${DayMonth.format(last.plusDays(6))}"
+        b.zoom == SleepZoom.MONTHS && first.year == last.year -> "${first.year}"
+        b.zoom == SleepZoom.MONTHS -> "${ShortMonthYear.format(first)} – ${ShortMonthYear.format(last)}"
+        else -> "${first.year} – ${last.year}"
+    }
+}
+
+/** The two lines under a bar; a month or year only where it changes from the bar [before]. */
+private fun barLabels(zoom: SleepZoom, d: LocalDate, before: LocalDate?): Pair<String, String> = when (zoom) {
+    SleepZoom.NIGHTS -> d.dayOfWeek.getDisplayName(java.time.format.TextStyle.NARROW, Locale.getDefault()) to "${d.dayOfMonth}"
+    SleepZoom.WEEKS -> "${d.dayOfMonth}" to (if (before?.month != d.month) ShortMonth.format(d) else "")
+    SleepZoom.MONTHS -> d.month.getDisplayName(java.time.format.TextStyle.NARROW_STANDALONE, Locale.getDefault()) to
+        (if (before?.year != d.year) "’%02d".format(d.year % 100) else "")
+    SleepZoom.YEARS -> "${d.year}" to ""
+}
+
+/** A bar a night (or a week, month or year of them), in its stages, against the goal: tap one to open it. */
 @Composable
-private fun NightsPanel(a: Around, shownId: String, goalMin: Int, onPick: (SleepNight) -> Unit) {
+private fun BarsPanel(b: Bars, goalMin: Int, onPick: (String) -> Unit) {
     val look = LocalLook.current
     val dim = MaterialTheme.colorScheme.onSurfaceVariant
     val tall = 150.dp
-    val top = maxOf(goalMin * 60.0 * 1.08, a.nights.values.maxOf { it.asleepSecs })
-    val staged = a.nights.values.any { it.deepSecs != null }
+    val top = maxOf(goalMin * 60.0 * 1.08, b.known.maxOf { it.asleep })
+    val staged = b.known.any { it.deep != null }
+    val byStart = b.known.associateBy { it.start }
     Panel(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row {
+                Text(barsTitle(b), Modifier.alignByBaseline(), style = MaterialTheme.typography.titleMedium)
                 Text(
-                    if (a.latest) "Last $DaysShown nights" else "${DayMonth.format(a.days.first())} – ${DayMonth.format(a.last)}",
-                    Modifier.alignByBaseline(),
-                    style = MaterialTheme.typography.titleMedium,
-                )
-                Text(
-                    "average ${formatHoursMinutes(a.average)}, goal ${formatHoursMinutes(goalMin * 60.0)}",
-                    Modifier.weight(1f).alignByBaseline(),
+                    "average ${formatHoursMinutes(b.average)}, goal ${formatHoursMinutes(goalMin * 60.0)}",
+                    Modifier.weight(1f).padding(start = 8.dp).alignByBaseline(),
                     style = MaterialTheme.typography.bodySmall,
                     color = dim,
                     textAlign = TextAlign.End,
@@ -267,39 +357,39 @@ private fun NightsPanel(a: Around, shownId: String, goalMin: Int, onPick: (Sleep
             }
             Box {
                 Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                    a.days.forEach { d ->
-                        val n = a.nights[d]
-                        val on = n != null && n.id == shownId
+                    b.starts.forEachIndexed { i, d ->
+                        val bar = byStart[d]
+                        val on = bar != null && d == b.shown
                         Column(
                             Modifier
                                 .weight(1f)
                                 .clip(RoundedCornerShape(8.dp))
                                 .background(if (on) look.paintC.copy(alpha = 0.25f) else Color.Transparent)
                                 .then(
-                                    if (n == null) Modifier
+                                    if (bar == null) Modifier
                                     else Modifier
-                                        .selectable(on, role = Role.RadioButton) { onPick(n) }
+                                        .selectable(on, role = Role.RadioButton) { onPick(bar.nightId) }
                                         .semantics(mergeDescendants = true) {
-                                            contentDescription = "${dateLabel(n.endedAtMs)}, ${formatHoursMinutes(n.asleepSecs)} asleep"
+                                            contentDescription = "${periodTitle(b.zoom, d)}, " +
+                                                (if (b.zoom == SleepZoom.NIGHTS) "" else "average ") + "${formatHoursMinutes(bar.asleep)} asleep"
                                         }
-                                )
-                                .padding(horizontal = 2.dp),
+                                ),
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
-                            Box(Modifier.padding(top = 8.dp).fillMaxWidth().height(tall), contentAlignment = Alignment.BottomCenter) {
-                                if (n != null) NightBar(n, Modifier.fillMaxWidth().height(tall * (n.asleepSecs / top).toFloat()).alpha(if (on) 1f else 0.72f))
+                            Box(Modifier.padding(start = 2.dp, top = 8.dp, end = 2.dp).fillMaxWidth().height(tall), contentAlignment = Alignment.BottomCenter) {
+                                if (bar != null) {
+                                    StageBar(bar, Modifier.widthIn(max = 32.dp).fillMaxWidth().height(tall * (bar.asleep / top).toFloat()).alpha(if (on) 1f else 0.72f))
+                                }
                             }
                             val ink = if (on) MaterialTheme.colorScheme.onSurface else dim
-                            Text(
-                                d.dayOfWeek.getDisplayName(java.time.format.TextStyle.NARROW, Locale.getDefault()),
-                                Modifier.padding(top = 4.dp).clearAndSetSemantics {},
-                                style = MaterialTheme.typography.labelSmall, color = ink, maxLines = 1,
-                            )
-                            Text(
-                                "${d.dayOfMonth}",
-                                Modifier.padding(bottom = 4.dp).clearAndSetSemantics {},
-                                style = MaterialTheme.typography.labelSmall, letterSpacing = 0.sp, color = ink, maxLines = 1, softWrap = false,
-                            )
+                            val (upper, lower) = barLabels(b.zoom, d, b.starts.getOrNull(i - 1))
+                            listOf(upper to Modifier.padding(top = 4.dp), lower to Modifier.padding(bottom = 4.dp)).forEach { (text, room) ->
+                                Text(
+                                    text,
+                                    room.clearAndSetSemantics {},
+                                    style = MaterialTheme.typography.labelSmall, letterSpacing = 0.sp, color = ink, maxLines = 1, softWrap = false,
+                                )
+                            }
                         }
                     }
                 }
@@ -320,7 +410,12 @@ private fun NightsPanel(a: Around, shownId: String, goalMin: Int, onPick: (Sleep
                 }
             }
             Text(
-                "Dashed line: your goal. Tap a bar for that night.",
+                when (b.zoom) {
+                    SleepZoom.NIGHTS -> "Dashed line: your goal. Tap a bar for that night."
+                    SleepZoom.WEEKS -> "Each bar is a week's average night, from Sunday. Dashed line: your goal."
+                    SleepZoom.MONTHS -> "Each bar is a month's average night. Dashed line: your goal."
+                    SleepZoom.YEARS -> "Each bar is a year's average night. Dashed line: your goal."
+                },
                 style = MaterialTheme.typography.bodySmall,
                 color = dim,
             )
@@ -328,14 +423,14 @@ private fun NightsPanel(a: Around, shownId: String, goalMin: Int, onPick: (Sleep
     }
 }
 
-/** A night's time asleep as a bar, deep at the bottom, then light, then REM. */
+/** Time asleep as a bar, deep at the bottom, then light, then REM. */
 @Composable
-private fun NightBar(n: SleepNight, modifier: Modifier) {
+private fun StageBar(b: SleepBar, modifier: Modifier) {
     val look = LocalLook.current
-    val deep = n.deepSecs ?: 0.0
-    val rem = n.remSecs ?: 0.0
+    val deep = b.deep ?: 0.0
+    val rem = b.rem ?: 0.0
     // Whatever the watch didn't tell the depth of goes with the light.
-    val light = (n.asleepSecs - deep - rem).coerceAtLeast(0.0)
+    val light = if (b.deep == null) b.asleep else (b.stagedAsleep - deep - rem).coerceAtLeast(0.0)
     val parts = listOf(SleepStageKind.DEEP to deep, SleepStageKind.LIGHT to light, SleepStageKind.REM to rem).filter { it.second > 0 }
     Canvas(modifier.clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp))) {
         val total = parts.sumOf { it.second }
@@ -348,6 +443,50 @@ private fun NightBar(n: SleepNight, modifier: Modifier) {
             y -= h
         }
     }
+}
+
+/** A week, month or year's average night; [usual] is the average of the bars around it. */
+@Composable
+private fun PeriodPanel(p: SleepPeriod, title: String, usual: Double?) {
+    val dim = MaterialTheme.colorScheme.onSurfaceVariant
+    Panel(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(title, style = MaterialTheme.typography.titleMedium)
+                    Text(formatHoursMinutes(p.asleepSecs), style = MaterialTheme.typography.displaySmall)
+                    Text(
+                        if (p.nights == 1u) "from 1 night" else "average of ${p.nights} nights",
+                        style = MaterialTheme.typography.bodyMedium, color = dim,
+                    )
+                    usual?.let { AgainstAverage(p.asleepSecs - it) }
+                }
+                p.score?.let { Stat(formatNumber(it, 0u), "average score") }
+            }
+            if (p.deepSecs == null) NoStages("these nights")
+            StageTotals(p.deepSecs, p.lightSecs, p.remSecs, p.awakeSecs, (p.deepSecs ?: 0.0) + (p.lightSecs ?: 0.0) + (p.remSecs ?: 0.0))
+        }
+    }
+}
+
+@Composable
+private fun AgainstAverage(by: Double) {
+    Text(
+        if (abs(by) < 5 * 60) "About your average" else "${formatHoursMinutes(abs(by))} ${if (by > 0) "more" else "less"} than average",
+        Modifier.padding(top = 2.dp),
+        style = MaterialTheme.typography.bodySmall,
+        color = LocalLook.current.accent,
+    )
+}
+
+/** Why there's no deep, light and REM: they weren't in Health Connect. */
+@Composable
+private fun NoStages(what: String) {
+    Text(
+        "No deep, light or REM for $what: your watch's app shared only the times with Health Connect.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
 }
 
 /** This week, month and year, side by side. */
@@ -388,15 +527,7 @@ private fun NightPanel(n: SleepNight, usual: Double?) {
                     Text(nightTitle(n), style = MaterialTheme.typography.titleMedium)
                     Text(formatHoursMinutes(n.asleepSecs), style = MaterialTheme.typography.displaySmall)
                     Text(nightTimes(n), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    usual?.let {
-                        val by = n.asleepSecs - it
-                        Text(
-                            if (abs(by) < 5 * 60) "About your average" else "${formatHoursMinutes(abs(by))} ${if (by > 0) "more" else "less"} than average",
-                            Modifier.padding(top = 2.dp),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = LocalLook.current.accent,
-                        )
-                    }
+                    usual?.let { AgainstAverage(n.asleepSecs - it) }
                 }
                 n.score?.let { s ->
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -405,17 +536,9 @@ private fun NightPanel(n: SleepNight, usual: Double?) {
                     }
                 }
             }
-            if (n.stages.isNotEmpty()) {
-                NightChart(n, Modifier.fillMaxWidth().height((chartLevels(n).size * 32 + 20).dp))
-                if (n.stages.none { it.kind != SleepStageKind.AWAKE && it.kind != SleepStageKind.ASLEEP }) {
-                    Text(
-                        "Your watch's app didn't share how deep this sleep was, only when you were asleep.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                StageTotals(n)
-            }
+            if (n.stages.isNotEmpty()) NightChart(n, Modifier.fillMaxWidth().height((chartLevels(n).size * 32 + 20).dp))
+            if (n.deepSecs == null) NoStages("this night")
+            StageTotals(n.deepSecs, n.lightSecs, n.remSecs, n.awakeSecs, n.asleepSecs)
         }
     }
 }
@@ -484,20 +607,21 @@ private fun NightChart(n: SleepNight, modifier: Modifier) {
 }
 
 @Composable
-private fun StageTotals(n: SleepNight) {
+private fun StageTotals(deep: Double?, light: Double?, rem: Double?, awake: Double?, asleep: Double) {
     val look = LocalLook.current
     val rows = listOfNotNull(
-        n.deepSecs?.let { SleepStageKind.DEEP to it },
-        n.lightSecs?.let { SleepStageKind.LIGHT to it },
-        n.remSecs?.let { SleepStageKind.REM to it },
-        n.awakeSecs?.let { SleepStageKind.AWAKE to it },
+        deep?.let { SleepStageKind.DEEP to it },
+        light?.let { SleepStageKind.LIGHT to it },
+        rem?.let { SleepStageKind.REM to it },
+        awake?.let { SleepStageKind.AWAKE to it },
     )
+    if (rows.isEmpty()) return
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         rows.forEach { (k, secs) ->
             Column(Modifier.weight(1f)) {
                 Box(Modifier.fillMaxWidth().height(3.dp).background(look.stageColor(k)))
                 Text(formatHoursMinutes(secs), Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodyLarge, maxLines = 1)
-                val share = if (k != SleepStageKind.AWAKE && n.asleepSecs > 0) " ${formatNumber(100 * secs / n.asleepSecs, 0u)}%" else ""
+                val share = if (k != SleepStageKind.AWAKE && asleep > 0) " ${formatNumber(100 * secs / asleep, 0u)}%" else ""
                 Text(
                     stageLabel(k) + share,
                     style = MaterialTheme.typography.labelMedium,

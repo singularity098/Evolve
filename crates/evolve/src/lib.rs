@@ -34,7 +34,7 @@ pub use glides::GlideInfo;
 pub use model::*;
 pub use session::*;
 pub use overview::{GraphCard, GraphGroup};
-pub use sleep::{SleepAverage, SleepAverages, SleepNight, SleepScore, SleepScorePart, SleepSession, SleepStage, SleepStageKind};
+pub use sleep::{SleepAverage, SleepAverages, SleepNight, SleepPeriod, SleepScore, SleepScorePart, SleepSession, SleepSpan, SleepStage, SleepStageKind};
 pub use stats::*;
 
 uniffi::setup_scaffolding!();
@@ -896,6 +896,12 @@ impl Engine {
     pub fn sleep_averages(&self, now_ms: i64, utc_offset_min: i32) -> SleepAverages {
         let g = self.lock();
         sleep::averages(&sleep::nights(&g.sleep, g.db.settings.sleep_goal_min), now_ms, utc_offset_min)
+    }
+
+    /// Every week, month or year with nights in it, averaged, oldest first.
+    pub fn sleep_periods(&self, span: SleepSpan) -> Vec<SleepPeriod> {
+        let g = self.lock();
+        sleep::periods(&sleep::nights(&g.sleep, g.db.settings.sleep_goal_min), span)
     }
 
     /// Takes in sleep as Health Connect has it now (see [sleep::merge]);

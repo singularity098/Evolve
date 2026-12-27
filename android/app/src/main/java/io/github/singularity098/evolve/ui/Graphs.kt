@@ -170,9 +170,9 @@ fun GraphsScreen(store: Store) {
     }
 }
 
-/** How far back the graphs go, picked from a row in one frame. */
+/** One of a few, picked from a row in one frame: how far back the graphs go, unless given other [options]. */
 @Composable
-private fun RangePicker(range: String, onRange: (String) -> Unit, modifier: Modifier = Modifier) {
+internal fun RangePicker(range: String, onRange: (String) -> Unit, modifier: Modifier = Modifier, options: List<String> = Ranges.map { it.first }) {
     val look = LocalLook.current
     Row(
         modifier
@@ -183,7 +183,7 @@ private fun RangePicker(range: String, onRange: (String) -> Unit, modifier: Modi
             .padding(3.dp)
             .selectableGroup(),
     ) {
-        Ranges.forEach { (label, _) ->
+        options.forEach { label ->
             val on = label == range
             Box(
                 Modifier
