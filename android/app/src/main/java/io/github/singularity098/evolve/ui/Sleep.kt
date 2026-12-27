@@ -116,28 +116,22 @@ private fun nightTimes(n: SleepNight) =
 
 /** Home's way in: last night at a glance, or connecting the watch. */
 @Composable
-fun SleepCard(store: Store, version: Int, goalMin: UInt, onOpen: () -> Unit) {
+fun SleepCard(store: Store, version: Int, goalMin: UInt, modifier: Modifier = Modifier, onOpen: () -> Unit) {
     val status by store.sleep.status.collectAsStateWithLifecycle()
     val night = remember(version, goalMin) { store.engine.latestNight() }
     if (night == null && status == SleepSync.Status.UNAVAILABLE) return
-    Panel(Modifier.fillMaxWidth(), onClick = onOpen) {
-        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-            val score = night?.score
-            if (score != null) ScoreRing(score, 52.dp) else IconBadge(EvolveIcons.Moon, 42.dp)
-            Column(Modifier.padding(start = 14.dp).weight(1f)) {
-                Text(night?.let(::nightTitle) ?: "Sleep", style = MaterialTheme.typography.titleMedium)
-                Text(
-                    when {
-                        night != null -> "${formatHoursMinutes(night.asleepSecs)} asleep · ${nightTimes(night)}"
-                        status == SleepSync.Status.CONNECTED -> "No nights yet"
-                        else -> "Connect your watch"
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            if (night?.score != null) PaintedIcon(EvolveIcons.Moon, Modifier.size(22.dp))
-        }
+    HomeCard(
+        title = night?.let { formatHoursMinutes(it.asleepSecs) } ?: "Sleep",
+        detail = when {
+            night != null -> nightTitle(night)
+            status == SleepSync.Status.CONNECTED -> "No nights yet"
+            else -> "Connect watch"
+        },
+        modifier = modifier,
+        onClick = onOpen,
+    ) {
+        val score = night?.score
+        if (score != null) ScoreRing(score, 40.dp) else IconBadge(EvolveIcons.Moon, 40.dp)
     }
 }
 

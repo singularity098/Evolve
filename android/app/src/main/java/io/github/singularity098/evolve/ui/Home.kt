@@ -11,10 +11,10 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -45,7 +45,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.res.painterResource
 import io.github.singularity098.evolve.R
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.singularity098.evolve.Store
@@ -57,7 +62,6 @@ import io.github.singularity098.evolve.core.kindIsFitness
 import io.github.singularity098.evolve.core.kindLabel
 import io.github.singularity098.evolve.core.kindUsesGps
 import java.time.LocalDate
-import java.time.LocalTime
 import java.time.temporal.TemporalAdjusters
 
 private fun tileLabel(k: WorkoutKind) = when (k) {
@@ -65,16 +69,6 @@ private fun tileLabel(k: WorkoutKind) = when (k) {
     WorkoutKind.BREATHING -> "Breathe"
     WorkoutKind.NERVE_GLIDE -> "Nerve glides"
     else -> kindLabel(k)
-}
-
-private fun tileDetail(k: WorkoutKind) = when (k) {
-    WorkoutKind.LIFTING -> "Routines, sets and rest"
-    WorkoutKind.WALK, WorkoutKind.RUN, WorkoutKind.HIKE, WorkoutKind.BIKE -> "GPS and map"
-    WorkoutKind.STATIONARY_BIKE -> "Timers and intervals"
-    WorkoutKind.MEDITATION -> "A quiet timer"
-    WorkoutKind.BREATHING -> "Four ways to breathe"
-    WorkoutKind.NERVE_GLIDE -> "Gentle nerve flossing"
-    WorkoutKind.BOAT, WorkoutKind.DRIVE, WorkoutKind.PLANE -> "A trip, kept out of trends"
 }
 
 private val SortChoices = listOf(
@@ -154,43 +148,41 @@ fun HomeScreen(store: Store, host: Host, sleepOpen: Boolean, onSleepOpen: (Boole
     LazyVerticalGrid(
         columns = GridCells.Fixed(2),
         modifier = Modifier.fillMaxSize().statusBarsPadding(),
-        contentPadding = PaddingValues(16.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item(span = { GridItemSpan(2) }) {
-            Row(Modifier.padding(top = 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.padding(bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    val hour = LocalTime.now().hour
+                    Text(dateYearLabel(System.currentTimeMillis()), style = MaterialTheme.typography.titleLarge)
+                    val bright = SpanStyle(color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Medium)
                     Text(
-                        when {
-                            hour < 5 -> "Good night"
-                            hour < 12 -> "Good morning"
-                            hour < 18 -> "Good afternoon"
-                            else -> "Good evening"
+                        buildAnnotatedString {
+                            withStyle(bright) { append("$thisWeek") }
+                            append(" this week  ·  ")
+                            withStyle(bright) { append("$streak") }
+                            append("-day streak")
+                            weights.firstOrNull()?.let {
+                                append("  ·  ")
+                                withStyle(bright) { append(weightNumber(it.weightKg, s)) }
+                                append(" ${unitLabel(s)}")
+                            }
                         },
-                        style = MaterialTheme.typography.headlineLarge,
-                    )
-                    Text(
-                        dateYearLabel(System.currentTimeMillis()),
-                        style = MaterialTheme.typography.bodyLarge,
+                        style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                Image(painterResource(R.drawable.evolve_logo), null, Modifier.size(52.dp))
+                Image(painterResource(R.drawable.evolve_logo), null, Modifier.padding(start = 12.dp).size(40.dp))
             }
         }
         item(span = { GridItemSpan(2) }) {
-            Panel(Modifier.fillMaxWidth()) {
-                Row(Modifier.padding(vertical = 16.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
-                    Stat("$thisWeek", "this week", Modifier.weight(1f))
-                    Stat("$streak", if (streak == 1) "day streak" else "days streak", Modifier.weight(1f))
-                    Stat(weights.firstOrNull()?.let { weightNumber(it.weightKg, s) } ?: "–", "weight (${unitLabel(s)})", Modifier.weight(1f))
-                }
+            // Side by side; one alone takes the whole width.
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                SleepCard(store, version, s.sleepGoalMin, Modifier.weight(1f)) { onSleepOpen(true) }
+                StepsCard(store, host, version, Modifier.weight(1f))
             }
         }
-        item(span = { GridItemSpan(2) }) { SleepCard(store, version, s.sleepGoalMin) { onSleepOpen(true) } }
-        item(span = { GridItemSpan(2) }) { StepsCard(store, host, version) }
         session?.let { live ->
             item(span = { GridItemSpan(2) }) {
                 Panel(Modifier.fillMaxWidth(), onClick = { store.say("Swipe or tap In progress below") }) {
@@ -206,10 +198,10 @@ fun HomeScreen(store: Store, host: Host, sleepOpen: Boolean, onSleepOpen: (Boole
             }
         }
         item(span = { GridItemSpan(2) }) {
-            Row(verticalAlignment = Alignment.Bottom) {
-                SectionTitle(
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                HomeTitle(
                     if (todays.isEmpty()) "Choose today's activity" else "Something more today?",
-                    Modifier.padding(start = 0.dp).weight(1f),
+                    Modifier.weight(1f),
                 )
                 Box {
                     IconButton(onClick = { sortMenu = true }) {
@@ -245,16 +237,17 @@ fun HomeScreen(store: Store, host: Host, sleepOpen: Boolean, onSleepOpen: (Boole
             }
             if (open) {
                 items(g.kinds, key = { it.name }) { k ->
-                    Panel(Modifier.fillMaxWidth().height(118.dp), onClick = { pick(k) }) {
-                        Column(Modifier.padding(14.dp)) {
-                            IconBadge(kindIcon(k), 42.dp)
-                            Spacer(Modifier.weight(1f))
-                            Text(tileLabel(k), style = MaterialTheme.typography.titleMedium, maxLines = 1)
+                    Panel(Modifier.fillMaxWidth(), onClick = { pick(k) }) {
+                        Row(
+                            Modifier.heightIn(min = 60.dp).padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            IconBadge(kindIcon(k), 36.dp)
                             Text(
-                                tileDetail(k),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
+                                tileLabel(k),
+                                Modifier.padding(start = 10.dp).weight(1f),
+                                style = MaterialTheme.typography.titleMedium,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
@@ -262,7 +255,7 @@ fun HomeScreen(store: Store, host: Host, sleepOpen: Boolean, onSleepOpen: (Boole
                 }
             }
         }
-        item(span = { GridItemSpan(2) }) { SectionTitle("Log", Modifier.padding(start = 0.dp)) }
+        item(span = { GridItemSpan(2) }) { HomeTitle("Log", Modifier.padding(top = 6.dp)) }
         item {
             Panel(Modifier.fillMaxWidth(), onClick = { weighIn = true }) {
                 Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -286,7 +279,7 @@ fun HomeScreen(store: Store, host: Host, sleepOpen: Boolean, onSleepOpen: (Boole
                         PaintedIcon(EvolveIcons.Edit, Modifier.size(26.dp))
                         Column(Modifier.padding(start = 10.dp)) {
                             Text("Past activity", style = MaterialTheme.typography.titleSmall)
-                            Text("By hand or on a map", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("By hand or map", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
@@ -305,7 +298,7 @@ fun HomeScreen(store: Store, host: Host, sleepOpen: Boolean, onSleepOpen: (Boole
             }
         }
         if (todays.isNotEmpty()) {
-            item(span = { GridItemSpan(2) }) { SectionTitle("Today", Modifier.padding(start = 0.dp)) }
+            item(span = { GridItemSpan(2) }) { HomeTitle("Today", Modifier.padding(top = 6.dp)) }
             items(todays, span = { GridItemSpan(2) }) { w ->
                 Panel(Modifier.fillMaxWidth(), onClick = { store.showWorkout.tryEmit(w.id) }) {
                     Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -318,7 +311,6 @@ fun HomeScreen(store: Store, host: Host, sleepOpen: Boolean, onSleepOpen: (Boole
                 }
             }
         }
-        item(span = { GridItemSpan(2) }) { Spacer(Modifier.height(16.dp)) }
     }
 
     picking?.let { k -> StartSheet(store, k, onManual = { picking = null; manual = k }, onClose = { picking = null }) }
@@ -339,6 +331,18 @@ fun HomeScreen(store: Store, host: Host, sleepOpen: Boolean, onSleepOpen: (Boole
     }
     if (weighIn) BodyWeightDialog(store, onClose = { weighIn = false })
     manual?.let { k -> ManualWorkoutDialog(store, k, onClose = { manual = null }) }
+}
+
+/** A section's title on Home: [SectionTitle] without the room around it. */
+@Composable
+private fun HomeTitle(text: String, modifier: Modifier = Modifier) {
+    Text(
+        text.uppercase(),
+        modifier.padding(horizontal = 4.dp),
+        style = MaterialTheme.typography.labelLarge,
+        letterSpacing = 1.6.sp,
+        color = LocalLook.current.accent,
+    )
 }
 
 /**

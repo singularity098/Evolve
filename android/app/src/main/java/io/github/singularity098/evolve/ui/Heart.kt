@@ -144,53 +144,48 @@ private fun Zones(d: HeartDetail) {
     }
 }
 
-/** Home's steps: today's so far and the last week, or the way to allow them once the watch is connected. */
+/** Home's steps: today's so far beside the last week's bars, or the way to allow them once the watch is connected. */
 @Composable
-fun StepsCard(store: Store, host: Host, version: Int) {
+fun StepsCard(store: Store, host: Host, version: Int, modifier: Modifier = Modifier) {
     val status by store.sleep.status.collectAsStateWithLifecycle()
     val allowed by store.sleep.stepsAllowed.collectAsStateWithLifecycle()
-    val days = remember(version) { store.engine.dailySteps().takeLast(8) }
+    val days = remember(version) { store.engine.dailySteps().takeLast(7) }
     if (!allowed) {
         // Not connected at all, the sleep card asks for everything.
         if (status != SleepSync.Status.CONNECTED) return
-        StepsRow("Daily steps", "Tap to let Evolve read them", emptyList(), host::connectSleep)
+        StepsTile("Daily steps", "Tap to allow", emptyList(), modifier, host::connectSleep)
         return
     }
     val today = LocalDate.now().toEpochDay()
     val byDay = days.associate { it.day to it.steps.toInt() }
-    val before = (1..7).mapNotNull { byDay[today - it] }
-    StepsRow(
-        "${"%,d".format(byDay[today] ?: 0)} steps today",
-        if (before.isEmpty()) "From Health Connect" else "${"%,.0f".format(before.average())} a day over the last week",
+    StepsTile(
+        "%,d".format(byDay[today] ?: 0),
+        "steps today",
         (6 downTo 0).map { byDay[today - it] ?: 0 },
+        modifier,
     ) { store.showGraph.value = Metric.DAILY_STEPS }
 }
 
 @Composable
-private fun StepsRow(title: String, detail: String, week: List<Int>, onClick: () -> Unit) {
+private fun StepsTile(title: String, detail: String, week: List<Int>, modifier: Modifier, onClick: () -> Unit) {
     val look = LocalLook.current
-    Panel(Modifier.fillMaxWidth(), onClick = onClick) {
-        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconBadge(EvolveIcons.Walk, 42.dp)
-            Column(Modifier.padding(start = 14.dp).weight(1f)) {
-                Text(title, style = MaterialTheme.typography.titleMedium)
-                Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            val top = week.maxOrNull() ?: 0
-            if (top > 0) {
-                // The last seven days, today bright.
-                Canvas(Modifier.width(72.dp).height(36.dp)) {
-                    val step = size.width / week.size
-                    val gap = 3.dp.toPx()
-                    week.forEachIndexed { i, n ->
-                        val tall = (n.toFloat() / top * size.height).coerceAtLeast(1.5.dp.toPx())
-                        drawRoundRect(
-                            if (i == week.lastIndex) look.paintA else look.paintB.copy(alpha = 0.6f),
-                            Offset(i * step + gap / 2, size.height - tall),
-                            Size(step - gap, tall),
-                            CornerRadius(2.dp.toPx(), 2.dp.toPx()),
-                        )
-                    }
+    HomeCard(title, detail, modifier, onClick) {
+        val top = week.maxOrNull() ?: 0
+        if (top == 0) {
+            IconBadge(EvolveIcons.Walk, 40.dp)
+        } else {
+            // The last seven days, today bright.
+            Canvas(Modifier.width(44.dp).height(34.dp)) {
+                val step = size.width / week.size
+                val gap = 2.dp.toPx()
+                week.forEachIndexed { i, n ->
+                    val tall = (n.toFloat() / top * size.height).coerceAtLeast(1.5.dp.toPx())
+                    drawRoundRect(
+                        if (i == week.lastIndex) look.paintA else look.paintB.copy(alpha = 0.6f),
+                        Offset(i * step + gap / 2, size.height - tall),
+                        Size(step - gap, tall),
+                        CornerRadius(2.dp.toPx(), 2.dp.toPx()),
+                    )
                 }
             }
         }

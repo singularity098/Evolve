@@ -15,6 +15,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import io.github.singularity098.evolve.EvolveApplication
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -202,7 +203,9 @@ fun EvolveRoot(store: Store, host: Host) {
                             radius = 1400f,
                         )
                     )
-                    .padding(padding),
+                    .padding(padding)
+                    // The screens pad for the status bar themselves: not twice.
+                    .consumeWindowInsets(padding),
             ) {
                 HorizontalPager(
                     state = pager,

@@ -28,7 +28,7 @@ anything, and sends nothing about you.
 Six tabs along the bottom, and a swipe sideways moves between them (except
 on a GPS activity's map, which takes the drag for itself):
 
-* **Home**: a greeting and the date, then this week's count, your streak
+* **Home**: the date, and under it on one line this week's count, your streak
   (days in a row with an activity) and your latest body weight. Choose
   today's activity, gathered in groups that open with a tap on their
   heading (all folded away when the app starts): *Body* (weights, nerve
@@ -40,7 +40,7 @@ on a GPS activity's map, which takes the drag for itself):
   each); a group comes where its first activity would. Log your body weight
   (any day, active or not), or enter a past activity (*Past activity*:
   by hand, or drawn on a map). Today's activities are listed at the bottom.
-  Last night's sleep and today's steps have cards near the top, once your
+  Last night's sleep and today's steps have cards side by side near the top, once your
   watch is connected (see [Sleep](#sleep) and
   [Heart rate and steps](#heart-rate-and-steps)).
 * **In progress**: the activity under way (greyed out when there isn't one).
