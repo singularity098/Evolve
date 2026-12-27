@@ -1064,3 +1064,81 @@ fn sleep_is_saved_and_exported() {
     assert_eq!(other.import_json(old.to_string(), false).unwrap().sleep, 0);
     assert_eq!(other.library().settings.sleep_goal_min, 480);
 }
+
+#[test]
+fn sleep_averages_by_week_month_and_year() {
+    let (_d, e) = engine();
+    // Woken up from on Sunday 2023-11-12 and the days around it (good_night ends the morning after).
+    let sunday = 1_699_747_200_000 / (24 * HOUR);
+    let short = |id: &str, wake_day: i64, min: i64| sleep_of(id, (wake_day - 1) * 24 * HOUR + 23 * HOUR, &[(SleepStageKind::Light, min)]);
+    e.put_sleep(vec![
+        short("last year", sunday - 330, 600),
+        short("october", sunday - 20, 300),
+        short("saturday", sunday - 1, 360),
+        short("sunday", sunday, 420),
+        short("monday", sunday + 1, 480),
+        sleep_of("nap", (sunday + 1) * 24 * HOUR + 14 * HOUR, &[(SleepStageKind::Light, 40)]),
+    ])
+    .unwrap();
+    let a = e.sleep_averages((sunday + 1) * 24 * HOUR + 20 * HOUR, 0);
+    assert_eq!((a.week.nights, a.week.asleep_secs), (2, Some(450.0 * 60.0)));
+    assert_eq!((a.month.nights, a.month.asleep_secs), (3, Some(420.0 * 60.0)));
+    assert_eq!((a.year.nights, a.year.asleep_secs), (4, Some(390.0 * 60.0)));
+    assert!(a.week.score.is_some());
+    let a = e.sleep_averages((sunday + 60) * 24 * HOUR, 0);
+    assert_eq!((a.week.nights, a.week.asleep_secs, a.week.score), (0, None, None));
+}
+
+#[test]
+fn graph_cards_come_in_groups() {
+    let (_d, e) = engine();
+    const DAY: i64 = 24 * HOUR;
+    let now = 1_699_747_200_000i64;
+    assert!(e.graph_cards(None, now).is_empty(), "nothing yet, no cards");
+
+    e.add_body_weight(now - 100 * DAY, 90.0, "".into()).unwrap();
+    e.add_body_weight(now - 60 * DAY, 82.0, "".into()).unwrap();
+    e.add_body_weight(now - DAY, 80.0, "".into()).unwrap();
+    // 10 minutes 20 days ago, none the week after that, 20 and 30 in the last seven days.
+    for (ago, min) in [(20, 10.0), (3, 20.0), (1, 30.0)] {
+        e.log_manual(WorkoutKind::Meditation, "".into(), now - ago * DAY, min * 60.0, None, "".into()).unwrap();
+    }
+    let cards = e.graph_cards(Some(91), now);
+    let card = |m: Metric| cards.iter().find(|c| c.metric == m).unwrap();
+    assert!(cards.iter().all(|c| matches!(c.group, GraphGroup::Body | GraphGroup::Mind | GraphGroup::Everything)));
+
+    let w = card(Metric::BodyWeight);
+    assert_eq!(w.points.len(), 2, "only since then");
+    assert!((w.change.unwrap() - weight_in(-2.0, WeightUnit::Lb)).abs() < 1e-6);
+    assert!(card(Metric::SleepDuration).points.is_empty(), "its group is there, so it is");
+
+    let m = card(Metric::MeditationMinutes);
+    assert!(m.weekly);
+    assert_eq!(m.points.iter().map(|p| p.value).collect::<Vec<_>>(), vec![10.0, 0.0, 50.0], "from the first one on");
+    assert_eq!((m.latest, m.change), (Some(50.0), Some(30.0)));
+    assert_eq!(card(Metric::WorkoutsPerWeek).latest, Some(2.0));
+    assert_eq!(card(Metric::MinutesPerWeek).latest, Some(50.0));
+
+    // Years of weeks are thinned out; the last seven days stay as they are.
+    e.log_manual(WorkoutKind::Meditation, "".into(), now - 1000 * DAY, 600.0, None, "".into()).unwrap();
+    let cards = e.graph_cards(None, now);
+    let m = cards.iter().find(|c| c.metric == Metric::MeditationMinutes).unwrap();
+    assert!(m.points.len() <= 53, "{}", m.points.len());
+    assert_eq!(m.points.last().unwrap().value, 50.0);
+}
+
+#[test]
+fn graph_cards_pick_the_exercise_done_most() {
+    let (_d, e) = engine();
+    let now = 1_699_747_200_000i64;
+    e.start_lifting(Some("5x5-a".into()), now - 2 * HOUR).unwrap();
+    e.set_weight(0, None, 100.0).unwrap();
+    e.complete_set(0, 0, 5, now - HOUR).unwrap();
+    e.finish_session(now - HOUR, "".into(), "".into(), None, false).unwrap();
+    let cards = e.graph_cards(Some(30), now);
+    let c = cards.iter().find(|c| c.metric == Metric::ExerciseOneRepMax).unwrap();
+    assert_eq!(c.exercise_id.as_deref(), Some("squat"));
+    assert_eq!(c.unit, "lb 1RM");
+    assert!((c.latest.unwrap() - weight_in(100.0 * (1.0 + 5.0 / 30.0), WeightUnit::Lb)).abs() < 1e-6);
+    assert_eq!(c.change, None, "one point");
+}

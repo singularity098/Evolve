@@ -64,13 +64,18 @@ on a GPS activity's map, which takes the drag for itself):
   took (at first, what the trip's average speed suggests), and the
   distance, moving time, time and start time grow to match. It can be
   changed or taken off again (**Undo**), on any past activity.
-* **Graphs**: body weight; for any exercise its heaviest set, estimated
-  one-rep max, volume and reps; lifting volume; distance, pace, speed,
-  climb, steps and duration (by kind); longest and average breath hold;
-  meditation; activities and minutes per week; and sleep: the score, time asleep,
-  each stage, times woken, efficiency, bedtime and wake time, heart rate, blood
-  oxygen and breathing rate. Over a month, three, six, a year or all time; tap or
-  hold the chart to read a point.
+* **Graphs**: a card a measure, in groups (*Body*, *Strength*, *On foot*,
+  *Bike*, *Mind*, *Everything*), over a month, three, six, a year or all time.
+  Each has its latest value, a small graph and how it's changed; the ones in
+  bars add up seven days at a time, the last seven bright, against your average
+  seven. A group shows once you've done something in it. Tap a card for its
+  graph in full, with the rest of its group beside it: body weight; sleep (the
+  score, time asleep, each stage, times woken, efficiency, bedtime and wake
+  time, heart rate, blood oxygen and breathing rate); for any exercise its
+  estimated one-rep max, heaviest set, volume and reps; lifting volume;
+  distance, pace, speed, climb, steps and duration (by kind); longest and
+  average breath hold; meditation; activities and minutes per week. Tap or hold
+  the chart to read a point.
 * **Calendar**: a month, a year or all years. The month marks the days you did
   something by what it was; tap a day to list its activities below. The year is
   twelve small months, and all years a tile a year with a bar a month: tap one
@@ -204,11 +209,14 @@ Evolve is opened (once the watch has synced with its app). Evolve only reads:
 it never writes to Health Connect, and the nights stay on the phone and in
 your exports.
 
-The card opens last night in full: a chart that sinks with your sleep (awake
-at the top, then REM, light and deep at the bottom), how long each stage
-lasted, times woken, efficiency, and the heart rate, blood oxygen and
-breathing rate if the watch shares them. Every night (and nap) is listed
-below; tap one to see it. Without the older-data permission Health Connect
+The card opens your last 14 nights side by side: a bar each, split into deep,
+light and REM, against your goal. Tap a bar to see that night (last night, to
+begin with): its stages through the night, from awake at the top to deep at the
+bottom, how long each lasted, and how it compares with the average. Then come
+the averages for this week (from Sunday), this month and this year; times
+woken, efficiency, and the heart rate, blood oxygen and breathing rate if the
+watch shares them; and what made the score. Every night (and nap) is listed
+below; tap an older one and the bars go back to the two weeks before it. Without the older-data permission Health Connect
 gives the 30 days before it was connected.
 
 Sleep in two parts is one night: up for an hour or less, or, once you've

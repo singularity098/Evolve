@@ -105,6 +105,22 @@ pub struct SleepNight {
     pub awake_after_sleep_secs: Option<f64>,
 }
 
+/// The nights of a week, month or year, averaged (naps left out).
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct SleepAverage {
+    pub nights: u32,
+    /// None without nights.
+    pub asleep_secs: Option<f64>,
+    pub score: Option<f64>,
+}
+
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct SleepAverages {
+    pub week: SleepAverage,
+    pub month: SleepAverage,
+    pub year: SleepAverage,
+}
+
 impl SleepSession {
     /// Its stages in order, inside its times and not overlapping.
     fn tidy(mut self) -> Self {
@@ -327,6 +343,29 @@ pub fn nights(sessions: &[SleepSession], goal_min: u32) -> Vec<SleepNight> {
         }
     }
     out
+}
+
+/// Averages of the week (from Sunday), month and year that `now_ms` is in. A
+/// night counts on the day it was woken up from.
+pub fn averages(nights: &[SleepNight], now_ms: i64, utc_offset_min: i32) -> SleepAverages {
+    let today = (now_ms + utc_offset_min as i64 * MIN).div_euclid(DAY);
+    let (y, m, _) = crate::geo::civil_from_days(today);
+    // 1970-01-01 was a Thursday.
+    let sunday = today - (today + 4).rem_euclid(7);
+    let of = |inside: &dyn Fn(i64) -> bool| {
+        let these: Vec<&SleepNight> = nights.iter().filter(|n| !n.nap && wake_day(n) <= today && inside(wake_day(n))).collect();
+        let mean = |v: Vec<f64>| (!v.is_empty()).then(|| v.iter().sum::<f64>() / v.len() as f64);
+        SleepAverage {
+            nights: these.len() as u32,
+            asleep_secs: mean(these.iter().map(|n| n.asleep_secs).collect()),
+            score: mean(these.iter().filter_map(|n| n.score.as_ref()).map(|s| s.total as f64).collect()),
+        }
+    };
+    SleepAverages {
+        week: of(&|d| d >= sunday),
+        month: of(&|d| { let c = crate::geo::civil_from_days(d); (c.0, c.1) == (y, m) }),
+        year: of(&|d| crate::geo::civil_from_days(d).0 == y),
+    }
 }
 
 /// How far `v` is from `bad` (0) to `good` (1), either way round.

@@ -25,6 +25,7 @@ pub mod geo;
 pub mod glides;
 pub mod model;
 pub mod seed;
+pub mod overview;
 pub mod session;
 pub mod sleep;
 pub mod stats;
@@ -32,7 +33,8 @@ pub mod stats;
 pub use glides::GlideInfo;
 pub use model::*;
 pub use session::*;
-pub use sleep::{SleepNight, SleepScore, SleepScorePart, SleepSession, SleepStage, SleepStageKind};
+pub use overview::{GraphCard, GraphGroup};
+pub use sleep::{SleepAverage, SleepAverages, SleepNight, SleepScore, SleepScorePart, SleepSession, SleepStage, SleepStageKind};
 pub use stats::*;
 
 uniffi::setup_scaffolding!();
@@ -868,6 +870,12 @@ impl Engine {
         stats::graph(&g.db, &g.sleep, &query)
     }
 
+    /// The Graphs tab's cards for the last `days` (None: all time).
+    pub fn graph_cards(&self, days: Option<u32>, now_ms: i64) -> Vec<GraphCard> {
+        let g = self.lock();
+        overview::cards(&g.db, &g.sleep, days, now_ms)
+    }
+
     // -------------------------------------------------------------- sleep
 
     /// Every night and nap, newest first.
@@ -882,6 +890,12 @@ impl Engine {
     pub fn latest_night(&self) -> Option<SleepNight> {
         let g = self.lock();
         sleep::nights(&g.sleep, g.db.settings.sleep_goal_min).into_iter().rev().find(|n| !n.nap)
+    }
+
+    /// The averages of this week (from Sunday), this month and this year.
+    pub fn sleep_averages(&self, now_ms: i64, utc_offset_min: i32) -> SleepAverages {
+        let g = self.lock();
+        sleep::averages(&sleep::nights(&g.sleep, g.db.settings.sleep_goal_min), now_ms, utc_offset_min)
     }
 
     /// Takes in sleep as Health Connect has it now (see [sleep::merge]);
