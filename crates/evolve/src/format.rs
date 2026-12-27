@@ -167,6 +167,13 @@ pub fn elevation(m: f64, unit: DistanceUnit) -> String {
 
 /// The short line under a workout in the history.
 pub fn headline(w: &Workout, s: &Settings) -> String {
+    match &w.heart {
+        Some(h) => format!("{} · {:.0} bpm", activity_line(w, s), h.average),
+        None => activity_line(w, s),
+    }
+}
+
+fn activity_line(w: &Workout, s: &Settings) -> String {
     let dur = duration(w.duration_secs);
     match w.kind {
         WorkoutKind::Lifting => {

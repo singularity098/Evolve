@@ -141,7 +141,7 @@ fn main_exercise(db: &Database, since: i64) -> Option<(String, String)> {
 
 /// The cards for the last `days` (None: all time), up to `now_ms`. A group
 /// comes once any of its cards has ever had something to show.
-pub fn cards(db: &Database, sleep: &[SleepSession], days: Option<u32>, now_ms: i64) -> Vec<GraphCard> {
+pub fn cards(db: &Database, sleep: &[SleepSession], steps: &[DaySteps], days: Option<u32>, now_ms: i64) -> Vec<GraphCard> {
     use GraphGroup::*;
     use WorkoutKind::*;
     let since = days.map_or(i64::MIN, |d| now_ms - d as i64 * DAY);
@@ -154,6 +154,7 @@ pub fn cards(db: &Database, sleep: &[SleepSession], days: Option<u32>, now_ms: i
     let wanted: Vec<(GraphGroup, Metric, &str, Vec<WorkoutKind>, How)> = vec![
         (Body, Metric::BodyWeight, "Body weight", vec![], How::Each),
         (Body, Metric::SleepDuration, "Asleep a night", vec![], How::Mean),
+        (Body, Metric::DailySteps, "Steps a day", vec![], How::Mean),
         (Strength, Metric::ExerciseOneRepMax, exercise, vec![], How::Each),
         (Strength, Metric::LiftingVolume, "Lifted, 7 days", vec![], How::Sum),
         (OnFoot, Metric::Distance, "Distance, 7 days", foot.clone(), How::Sum),
@@ -164,6 +165,7 @@ pub fn cards(db: &Database, sleep: &[SleepSession], days: Option<u32>, now_ms: i
         (Mind, Metric::MeditationMinutes, "Meditation, 7 days", vec![], How::Sum),
         (Everything, Metric::WorkoutsPerWeek, "Activities, 7 days", vec![], How::Count),
         (Everything, Metric::MinutesPerWeek, "Active, 7 days", vec![], How::Sum),
+        (Everything, Metric::HeartRate, "Average heart rate", vec![], How::Each),
     ];
     let mut known: Vec<GraphGroup> = vec![];
     let mut out: Vec<GraphCard> = vec![];
@@ -171,7 +173,15 @@ pub fn cards(db: &Database, sleep: &[SleepSession], days: Option<u32>, now_ms: i
         // The graphs of these count by the calendar's weeks: here, from each activity's own time.
         let from = if matches!(metric, Metric::WorkoutsPerWeek | Metric::MinutesPerWeek) { Metric::Duration } else { metric };
         let exercise_id = if metric == Metric::ExerciseOneRepMax { main.as_ref().map(|m| m.0.clone()) } else { None };
-        let s = graph(db, sleep, &GraphQuery { metric: from, exercise_id: exercise_id.clone(), kinds, since_ms: None, utc_offset_min: 0 });
+        let mut s = graph(db, sleep, steps, &GraphQuery { metric: from, exercise_id: exercise_id.clone(), kinds, since_ms: None, utc_offset_min: 0 });
+        // Only a watch gives these: no empty cards for those without one.
+        if matches!(metric, Metric::DailySteps | Metric::HeartRate) && s.points.is_empty() {
+            continue;
+        }
+        if metric == Metric::DailySteps {
+            // Today isn't over: it would pull the average down.
+            s.points.retain(|p| p.t_ms + DAY <= now_ms);
+        }
         if !s.points.is_empty() && !known.contains(&group) {
             known.push(group);
         }

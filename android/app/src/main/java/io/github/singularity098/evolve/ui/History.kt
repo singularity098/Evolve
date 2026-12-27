@@ -180,6 +180,7 @@ private fun WorkoutDetail(
     var deleting by remember { mutableStateOf(false) }
     // Read again when the workout changes (its track thinned, say).
     val track = remember(w) { if (w.gps != null) store.engine.track(w.id) else emptyList() }
+    val heart = remember(w) { if (w.heart != null) store.engine.heartDetail(w.id) else null }
     var thinning by rememberSaveable(w.id) { mutableStateOf(false) }
     // Where a trip stood still for a while, and whether it looks like its recording began late.
     val stopped = remember(track) { if (track.size > 2) findStops(track) else emptyList() }
@@ -382,8 +383,9 @@ private fun WorkoutDetail(
                     }
                 }
             }
+            HeartPanel(store, w, heart)
             w.lifting?.let { l ->
-                l.exercises.forEach { e ->
+                l.exercises.forEachIndexed { ei, e ->
                     Panel(Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(14.dp)) {
                             Text(e.name, style = MaterialTheme.typography.titleMedium)
@@ -397,6 +399,14 @@ private fun WorkoutDetail(
                                     )
                                     if (set.done && set.reps < set.targetReps) {
                                         Text("of ${set.targetReps}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    heart?.setPeaks?.getOrNull(ei)?.getOrNull(i)?.let { bpm ->
+                                        Text(
+                                            "$bpm bpm",
+                                            Modifier.padding(start = 8.dp),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
                                     }
                                     if (set.done) PaintedIcon(EvolveIcons.Check, Modifier.padding(start = 8.dp).size(18.dp))
                                 }

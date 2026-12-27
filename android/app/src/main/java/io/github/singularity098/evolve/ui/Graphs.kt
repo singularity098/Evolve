@@ -35,7 +35,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -100,6 +102,8 @@ private val SleepOptions = listOf(
     "Breathing rate" to Metric.SLEEP_BREATHING_RATE,
 )
 
+private val FromWatch = setOf(Metric.DAILY_STEPS, Metric.HEART_RATE, Metric.HIGHEST_HEART_RATE)
+
 private val OnFoot = listOf(WorkoutKind.WALK, WorkoutKind.RUN, WorkoutKind.HIKE)
 private val OnBike = listOf(WorkoutKind.BIKE, WorkoutKind.STATIONARY_BIKE)
 
@@ -117,6 +121,7 @@ private fun optionsOf(g: GraphGroup): List<MetricOption> = when (g) {
     GraphGroup.BODY -> listOf(
         MetricOption("Body weight", Metric.BODY_WEIGHT),
         MetricOption("Sleep", Metric.SLEEP_DURATION),
+        MetricOption("Daily steps", Metric.DAILY_STEPS),
     )
     GraphGroup.STRENGTH -> listOf(
         MetricOption("Estimated 1RM", Metric.EXERCISE_ONE_REP_MAX, exercise = true),
@@ -146,6 +151,8 @@ private fun optionsOf(g: GraphGroup): List<MetricOption> = when (g) {
         MetricOption("Minutes per week", Metric.MINUTES_PER_WEEK),
         // Car, plane and boat rides are trips, not exercise: never in the graphs.
         MetricOption("Duration", Metric.DURATION, kinds = WorkoutKind.entries.filter { kindIsFitness(it) }),
+        MetricOption("Average heart rate", Metric.HEART_RATE, kinds = WorkoutKind.entries.filter { kindIsFitness(it) }),
+        MetricOption("Highest heart rate", Metric.HIGHEST_HEART_RATE, kinds = WorkoutKind.entries.filter { kindIsFitness(it) }),
     )
 }
 
@@ -158,6 +165,13 @@ fun GraphsScreen(store: Store) {
     var group by rememberSaveable { mutableStateOf<GraphGroup?>(null) }
     var metric by rememberSaveable { mutableStateOf(Metric.BODY_WEIGHT) }
     var exerciseId by rememberSaveable { mutableStateOf<String?>(null) }
+    // Asked for from Home.
+    val asked by store.showGraph.collectAsStateWithLifecycle()
+    LaunchedEffect(asked) {
+        metric = asked ?: return@LaunchedEffect
+        group = GraphGroup.entries.first { g -> optionsOf(g).any { it.metric == metric } }
+        store.showGraph.value = null
+    }
     // Kept here, so coming back from a graph finds the cards where they were.
     val scroll = rememberScrollState()
     when (val g = group) {
@@ -166,7 +180,8 @@ fun GraphsScreen(store: Store) {
             card.exerciseId?.let { exerciseId = it }
             group = card.group
         }
-        else -> GraphPage(store, g, metric, exerciseId, range, { range = it }) { group = null }
+        // Another graph asked for starts the page afresh.
+        else -> key(g, metric) { GraphPage(store, g, metric, exerciseId, range, { range = it }) { group = null } }
     }
 }
 
@@ -437,6 +452,7 @@ private fun GraphPage(
                 Text(series.title, style = MaterialTheme.typography.titleMedium)
                 if (series.points.isEmpty()) {
                     if (sleep) EmptyMessage(EvolveIcons.Moon, "Nothing to show yet", "Nights in this time show here, if your watch records this. Connect it from Home.")
+                    else if (option.metric in FromWatch) EmptyMessage(EvolveIcons.Heart, "Nothing to show yet", "This comes from your watch, through Health Connect. Connect it from Home.")
                     else EmptyMessage(EvolveIcons.Chart, "Nothing to show yet", "Activities and weigh-ins in this time show here as they're saved.")
                 } else {
                     LineChart(series, Modifier.fillMaxWidth().height(260.dp).padding(top = 12.dp))
@@ -448,7 +464,7 @@ private fun GraphPage(
 }
 
 private fun valueText(s: GraphSeries, v: Double): String = when (s.format) {
-    ValueFormat.NUMBER -> formatNumber(v, if (abs(v) >= 100) 0u else 1u)
+    ValueFormat.NUMBER -> if (s.unit == "steps") "%,.0f".format(v) else formatNumber(v, if (abs(v) >= 100) 0u else 1u)
     ValueFormat.DURATION -> formatDuration(v)
     ValueFormat.HOURS_MINUTES -> formatHoursMinutes(v)
     ValueFormat.CLOCK -> clockLabel(v)

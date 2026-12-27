@@ -1172,3 +1172,135 @@ fn graph_cards_pick_the_exercise_done_most() {
     assert!((c.latest.unwrap() - weight_in(100.0 * (1.0 + 5.0 / 30.0), WeightUnit::Lb)).abs() < 1e-6);
     assert_eq!(c.change, None, "one point");
 }
+
+// -------------------------------------------------- heart rate and steps
+
+fn beats(from_ms: i64, every_ms: i64, bpm: &[u32]) -> Vec<HeartSample> {
+    bpm.iter().enumerate().map(|(i, b)| HeartSample { t_ms: from_ms + i as i64 * every_ms, bpm: *b }).collect()
+}
+
+fn ride(e: &Engine, start_ms: i64, min: f64) -> String {
+    e.log_manual(WorkoutKind::StationaryBike, "".into(), start_ms, min * 60.0, None, "".into()).unwrap()
+}
+
+#[test]
+fn heart_rate_is_kept_with_an_activity() {
+    let (dir, e) = engine();
+    let id = ride(&e, 0, 10.0);
+    // One before it, one after, and one no heart can do.
+    let mut s = beats(0, MINUTE, &[100, 120, 140, 160, 0]);
+    s.push(HeartSample { t_ms: -1000, bpm: 60 });
+    s.push(HeartSample { t_ms: 11 * MINUTE, bpm: 200 });
+    s.reverse();
+    assert!(e.put_heart(id.clone(), s.clone()).unwrap());
+    assert!(!e.put_heart(id.clone(), s).unwrap(), "nothing more");
+    assert!(!e.put_heart(id.clone(), vec![]).unwrap(), "never taken back");
+    let h = e.workout(id.clone()).unwrap().heart.unwrap();
+    assert_eq!((h.average, h.lowest, h.highest, h.readings), (130.0, 100, 160, 4));
+    assert!(e.history(HistoryFilter::default())[0].headline.ends_with("· 130 bpm"));
+
+    let d = e.heart_detail(id.clone()).unwrap();
+    assert_eq!(d.every_secs, Some(60.0));
+    assert!(d.zones.is_empty(), "no highest heart rate yet");
+    let mut settings = e.library().settings;
+    settings.max_heart_rate = 200;
+    e.set_settings(settings).unwrap();
+    let secs: Vec<f64> = e.heart_detail(id.clone()).unwrap().zones.iter().map(|z| z.secs).collect();
+    assert_eq!(secs, [0.0, 60.0, 60.0, 60.0, 60.0, 0.0]);
+
+    let again = Engine::new(dir.path().to_string_lossy().into()).unwrap();
+    assert_eq!(again.heart_detail(id.clone()), e.heart_detail(id.clone()));
+    e.delete_workout(id.clone()).unwrap();
+    assert!(!dir.path().join("heart").join(format!("{id}.json")).exists());
+}
+
+#[test]
+fn uneven_readings_are_weighed_by_time() {
+    let (_d, e) = engine();
+    let id = ride(&e, 0, 60.0);
+    // Ten quick readings at 150, then 4 minutes at 100.
+    let mut s = beats(0, 1000, &[150; 10]);
+    s.extend(beats(10_000, 4 * MINUTE, &[100, 100]));
+    e.put_heart(id.clone(), s).unwrap();
+    let average = e.workout(id).unwrap().heart.unwrap().average;
+    assert!(average < 102.0, "{average}");
+}
+
+#[test]
+fn heart_spans_cover_the_pauses() {
+    let (_d, e) = engine();
+    e.start_meditation(600, 0).unwrap();
+    e.pause(2 * MINUTE).unwrap();
+    e.resume(7 * MINUTE).unwrap();
+    e.pause(10 * MINUTE).unwrap();
+    // Finished long after the pause it ended with.
+    let id = e.finish_session(90 * MINUTE, "".into(), "".into(), None, false).unwrap();
+    assert_eq!(e.workout(id.clone()).unwrap().duration_secs, 5.0 * 60.0);
+    e.log_manual(WorkoutKind::Drive, "".into(), 5 * HOUR, 600.0, None, "".into()).unwrap();
+    let later = ride(&e, 6 * HOUR, 10.0);
+    let spans = e.heart_spans(0, i64::MAX, 10);
+    assert_eq!(
+        spans,
+        [
+            HeartSpan { workout_id: later.clone(), from_ms: 6 * HOUR, to_ms: 6 * HOUR + 10 * MINUTE },
+            HeartSpan { workout_id: id.clone(), from_ms: 0, to_ms: 10 * MINUTE },
+        ],
+        "not the drive"
+    );
+    assert_eq!(e.heart_spans(0, 6 * HOUR, 10).len(), 1);
+    assert_eq!(e.heart_spans(0, i64::MAX, 1)[0].workout_id, later);
+}
+
+#[test]
+fn heart_rate_settles_and_peaks_with_the_sets() {
+    let (_d, e) = engine();
+    e.start_lifting(Some("5x5-a".into()), 0).unwrap();
+    e.complete_set(0, 0, 5, 60_000).unwrap();
+    e.complete_set(0, 1, 5, 8 * MINUTE).unwrap();
+    let id = e.finish_session(9 * MINUTE, "".into(), "".into(), None, false).unwrap();
+    e.put_heart(id.clone(), beats(0, 20_000, &[90, 100, 110, 150, 145, 120, 100, 90, 85, 80, 80, 80, 80])).unwrap();
+    let d = e.heart_detail(id).unwrap();
+    assert_eq!(d.set_peaks[0][..3], [Some(150), None, None], "none near the second set, the third not done");
+    assert!(d.first_third.unwrap() > d.last_third.unwrap() + 20.0);
+}
+
+#[test]
+fn daily_steps_are_kept_graphed_and_exported() {
+    let (dir, e) = engine();
+    let day = |d: i64, steps: u32| DaySteps { day: d, start_ms: d * 24 * HOUR, steps };
+    assert_eq!(e.put_steps(vec![day(101, 4000), day(100, 8000), day(102, 100)]).unwrap(), 3);
+    assert_eq!(e.put_steps(vec![day(101, 6000), day(102, 100)]).unwrap(), 1, "the watch synced late");
+    let steps: Vec<u32> = e.daily_steps().iter().map(|d| d.steps).collect();
+    assert_eq!(steps, [8000, 6000, 100]);
+    assert_eq!(e.graph(sleep_query(Metric::DailySteps)).points.len(), 3);
+    // Midday on the last day: it isn't over, so it isn't in the average.
+    let cards = e.graph_cards(Some(30), 102 * 24 * HOUR + 12 * HOUR);
+    assert_eq!(cards.iter().find(|c| c.metric == Metric::DailySteps).unwrap().latest, Some(7000.0));
+    assert!(cards.iter().all(|c| c.metric != Metric::HeartRate));
+
+    let id = ride(&e, 0, 10.0);
+    e.put_heart(id.clone(), beats(0, MINUTE, &[100, 120])).unwrap();
+    assert_eq!(e.graph(sleep_query(Metric::HeartRate)).points[0].value, 110.0);
+    let json = e.export_json(0).unwrap();
+    let (_d2, other) = engine();
+    for replace in [false, false, true] {
+        other.import_json(json.clone(), replace).unwrap();
+        assert_eq!(other.daily_steps(), e.daily_steps());
+        assert_eq!(other.heart_detail(id.clone()), e.heart_detail(id.clone()));
+    }
+    let again = Engine::new(dir.path().to_string_lossy().into()).unwrap();
+    assert_eq!(again.daily_steps(), e.daily_steps());
+
+    // An export from before any of this still imports.
+    let mut old: serde_json::Value = serde_json::from_str(&json).unwrap();
+    for k in ["heart", "daily_steps"] {
+        old.as_object_mut().unwrap().remove(k);
+    }
+    for k in ["heart", "ended_at_ms"] {
+        old["workouts"][0].as_object_mut().unwrap().remove(k);
+    }
+    old["settings"].as_object_mut().unwrap().remove("max_heart_rate");
+    let (_d3, third) = engine();
+    assert_eq!(third.import_json(old.to_string(), false).unwrap().workouts, 1);
+    assert!(third.heart_detail(id).is_none());
+}

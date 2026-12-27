@@ -46,6 +46,11 @@ pub enum Metric {
     SleepLowestHeartRate,
     SleepBloodOxygen,
     SleepBreathingRate,
+    /// Beats a minute during each activity, from a watch.
+    HeartRate,
+    HighestHeartRate,
+    /// Every step of each day, not only those of activities.
+    DailySteps,
 }
 
 /// How a series' values are written.
@@ -165,7 +170,7 @@ pub fn group_kinds(ordered: &[WorkoutKind]) -> Vec<KindGroup> {
     groups
 }
 
-pub fn graph(db: &Database, sleep: &[SleepSession], q: &GraphQuery) -> GraphSeries {
+pub fn graph(db: &Database, sleep: &[SleepSession], steps: &[DaySteps], q: &GraphQuery) -> GraphSeries {
     let s = &db.settings;
     let wu = s.weight_unit;
     let du = s.distance_unit;
@@ -351,6 +356,30 @@ pub fn graph(db: &Database, sleep: &[SleepSession], q: &GraphQuery) -> GraphSeri
                 series("Minutes per week".into(), "min", pts)
             }
         }
+        Metric::HeartRate | Metric::HighestHeartRate => {
+            let highest = q.metric == Metric::HighestHeartRate;
+            GraphSeries {
+                title: if highest { "Highest heart rate" } else { "Average heart rate" }.into(),
+                unit: "bpm".into(),
+                format: ValueFormat::Number,
+                averaged: true,
+                points: per_workout(&|w| {
+                    let h = w.heart.as_ref().filter(|_| kind_ok(w, &|_| true))?;
+                    Some(if highest { h.highest as f64 } else { h.average })
+                }),
+            }
+        }
+        Metric::DailySteps => GraphSeries {
+            title: "Steps a day".into(),
+            unit: "steps".into(),
+            format: ValueFormat::Number,
+            averaged: true,
+            points: steps
+                .iter()
+                .filter(|d| d.start_ms >= since)
+                .map(|d| GraphPoint { t_ms: d.start_ms, value: d.steps as f64, workout_id: None })
+                .collect(),
+        },
         Metric::SleepScore
         | Metric::SleepDuration
         | Metric::SleepInBed

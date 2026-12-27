@@ -330,6 +330,9 @@ object EvolveIcons {
     val Pulse: ImageVector by lazy {
         icon("Pulse", line = "M 2.5 12.5 L 7.5 12.5 L 9.5 8 L 12.5 18 L 15 10 L 16.5 12.5 L 21.5 12.5")
     }
+    val Heart: ImageVector by lazy {
+        icon("Heart", line = "M 12 20.5 C 6 16 3 12.6 3 8.9 A 4.7 4.7 0 0 1 12 7 A 4.7 4.7 0 0 1 21 8.9 C 21 12.6 18 16 12 20.5 Z")
+    }
     val Pin: ImageVector by lazy {
         icon(
             "Pin",

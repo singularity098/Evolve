@@ -190,6 +190,7 @@ fun HomeScreen(store: Store, host: Host, sleepOpen: Boolean, onSleepOpen: (Boole
             }
         }
         item(span = { GridItemSpan(2) }) { SleepCard(store, version, s.sleepGoalMin) { onSleepOpen(true) } }
+        item(span = { GridItemSpan(2) }) { StepsCard(store, host, version) }
         session?.let { live ->
             item(span = { GridItemSpan(2) }) {
                 Panel(Modifier.fillMaxWidth(), onClick = { store.say("Swipe or tap In progress below") }) {

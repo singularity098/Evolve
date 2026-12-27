@@ -40,12 +40,13 @@ on a GPS activity's map, which takes the drag for itself):
   each); a group comes where its first activity would. Log your body weight
   (any day, active or not), or enter a past activity (*Past activity*:
   by hand, or drawn on a map). Today's activities are listed at the bottom.
-  Last night's sleep has a card near the top, once your watch is connected
-  (see [Sleep](#sleep)).
+  Last night's sleep and today's steps have cards near the top, once your
+  watch is connected (see [Sleep](#sleep) and
+  [Heart rate and steps](#heart-rate-and-steps)).
 * **In progress**: the activity under way (greyed out when there isn't one).
 * **History**: every activity, newest first, filtered by kind or searched by
   name and notes. Tap one for everything about it: the map of a hike (pan
-  and zoom it), steps a minute, every set of a lift, each breath hold. Rename, add notes, delete, or save a
+  and zoom it), steps a minute, every set of a lift, each breath hold, and your heart rate if a watch recorded it. Rename, add notes, delete, or save a
   GPS track as GPX. **Fewer points…** thins a track to take less room: a
   slider sets how closely it must keep to the way it went (from 1 m to
   1 km), the map shows the result and the points and size it would keep,
@@ -71,10 +72,11 @@ on a GPS activity's map, which takes the drag for itself):
   seven. A group shows once you've done something in it. Tap a card for its
   graph in full, with the rest of its group beside it: body weight; sleep (the
   score, time asleep, each stage, times woken, efficiency, bedtime and wake
-  time, heart rate, blood oxygen and breathing rate); for any exercise its
+  time, heart rate, blood oxygen and breathing rate); daily steps; for any exercise its
   estimated one-rep max, heaviest set, volume and reps; lifting volume;
   distance, pace, speed, climb, steps and duration (by kind); longest and
-  average breath hold; meditation; activities and minutes per week. Tap or hold
+  average breath hold; meditation; activities and minutes per week; the
+  average and highest heart rate of activities (by kind). Tap or hold
   the chart to read a point.
 * **Calendar**: a month, a year or all years. The month marks the days you did
   something by what it was; tap a day to list its activities below. The year is
@@ -85,7 +87,7 @@ on a GPS activity's map, which takes the drag for itself):
   library, the weigh-in log; reminders (a notification at a time you set, on
   the days you pick, for any activity: tap it and that activity starts); keeping the screen on, sounds (and whether
   other apps' music is left alone, turned down or paused while one plays),
-  vibration and the default rest; the breathing counts; the sleep goal; units; the map
+  vibration and the default rest; the breathing counts; the sleep goal and your highest heart rate; units; the map
   (light, dark or automatic, and the offline radius); the backup folder;
   the look (one of twelve themes, Lotus by default, and a contrast level:
   Standard, High or Maximum, for brighter text and plainer edges, whatever
@@ -238,6 +240,28 @@ asleep against your goal (35, the goal is a setting), deep sleep (20), REM
 (15), unbroken sleep (15), a regular bedtime (10) and the heart rate against
 your usual (5). Whatever the watch doesn't give is left out and the rest
 make up the 100. It's a guide, not medical advice.
+
+### Heart rate and steps
+
+The same connection gives every activity but car, plane and boat rides its
+heart rate, past ones too: a chart, the average, highest and lowest, and the
+average in the history's list. Weights show the peak around the end of each
+set; meditation, breathing and nerve gliding how far your heart settled from
+the first third to the last; the rest the time in each zone, once your highest
+heart rate is set in Settings (the zones are tenths of it, from half up).
+
+It isn't live. The watch passes its readings to its own app, that app to
+Health Connect, and Evolve reads them when it's opened, for three days after
+an activity (or with **Check** on the activity). How many there are is up to
+the watch: every activity says. Watches usually take more while recording an
+activity of their own, so starting one on the watch as well can fill it in.
+Without the older-data permission, only activities from the last 30 days are
+looked up.
+
+Daily steps are Health Connect's count for each whole day, from the watch and
+whatever else writes them there, each step counted once. (An activity's own
+steps still come from the phone's pedometer.) Tap the card on Home for the
+graph, which leaves out today until it's over.
 
 ### Maps
 

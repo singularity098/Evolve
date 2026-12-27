@@ -99,7 +99,7 @@ private fun Look.stageColor(k: SleepStageKind): Color = when (k) {
 fun sleepStatusText(s: SleepSync.Status) = when (s) {
     SleepSync.Status.UNAVAILABLE -> "Not on this phone, so sleep can't be read"
     SleepSync.Status.NEEDS_INSTALL -> "Install or update it to read your watch's sleep"
-    SleepSync.Status.NOT_CONNECTED -> "Tap to let Evolve read the sleep your watch records"
+    SleepSync.Status.NOT_CONNECTED -> "Tap to let Evolve read your watch's sleep, heart rate and steps"
     SleepSync.Status.CONNECTED -> "Connected. Tap to change what Evolve may read"
 }
 
@@ -223,7 +223,7 @@ private fun Connect(status: SleepSync.Status, host: Host) {
             else ->
                 EmptyMessage(
                     EvolveIcons.Moon, "Connect your watch",
-                    "Evolve reads the sleep your watch's app (OHealth for a OnePlus Watch) shares with Health Connect. " +
+                    "Evolve reads the sleep, heart rate and steps your watch's app (OHealth for a OnePlus Watch) shares with Health Connect. " +
                         "It only reads, and it stays on this phone and in your exports.",
                 ) {
                     Button(onClick = host::connectSleep) { Text("Connect") }
@@ -726,11 +726,12 @@ fun SleepReasons(onClose: () -> Unit) {
     AlertDialog(
         onDismissRequest = onClose,
         icon = { PaintedIcon(EvolveIcons.Moon) },
-        title = { Text("Your sleep in Evolve") },
+        title = { Text("Your health data in Evolve") },
         text = {
             Text(
                 "Evolve reads your sleep, and the heart rate, blood oxygen and breathing rate during it, " +
-                    "to show your nights, score them and graph them. It never writes to Health Connect, and " +
+                    "to show your nights, score them and graph them; your heart rate during activities, to show " +
+                    "it with them; and your daily steps. It never writes to Health Connect, and " +
                     "sends none of this anywhere: it stays on this phone, and in the exports you make."
             )
         },

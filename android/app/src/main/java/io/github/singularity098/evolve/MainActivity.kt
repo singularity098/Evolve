@@ -69,8 +69,8 @@ class MainActivity : ComponentActivity(), Host {
         if (uri != null && id != null) store.writeGpx(uri, id)
     }
 
-    private val healthPermissions = registerForActivityResult(PermissionController.createRequestPermissionResultContract()) { granted ->
-        store.sleep.answered(granted)
+    private val healthPermissions = registerForActivityResult(PermissionController.createRequestPermissionResultContract()) {
+        store.sleep.answered()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

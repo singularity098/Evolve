@@ -34,24 +34,36 @@ import kotlin.math.pow
 
 /**
  * A flight's altitude over its time, from the GPS fixes that have one. Feet
- * or metres as the distance unit goes; the line breaks across pauses. A tap
- * or a drag shows the altitude and the time at that point.
+ * or metres as the distance unit goes; the line breaks across pauses.
  */
 @Composable
 fun AltitudeChart(track: List<TrackPoint>, unit: DistanceUnit, modifier: Modifier = Modifier) {
-    val pts = remember(track) { track.filter { it.alt != null } }
+    val toUnit = if (unit == DistanceUnit.MI) 3.28084 else 1.0
+    val pts = remember(track, unit) { track.mapNotNull { p -> p.alt?.let { TimePoint(p.tMs, it * toUnit, p.seg) } } }
+    TimeChart(pts, modifier, fromZero = true, format = { formatElevation(it / toUnit, unit) })
+}
+
+/** A value at a time; the line isn't joined from one [seg] to the next. */
+data class TimePoint(val tMs: Long, val value: Double, val seg: UInt = 0u)
+
+/**
+ * Something over an activity's time. The scale starts at zero (or below it)
+ * with [fromZero], else near the lowest value. A tap or a drag shows the
+ * value and the time at that point.
+ */
+@Composable
+fun TimeChart(pts: List<TimePoint>, modifier: Modifier = Modifier, fromZero: Boolean, format: (Double) -> String) {
     if (pts.size < 2) return
     val look = LocalLook.current
     val measurer = rememberTextMeasurer()
     val labelColor = MaterialTheme.colorScheme.onSurfaceVariant
     val grid = MaterialTheme.colorScheme.outlineVariant
     val textColor = MaterialTheme.colorScheme.onSurface
-    var selected by remember(track) { mutableStateOf<Int?>(null) }
-    val toUnit = if (unit == DistanceUnit.MI) 3.28084 else 1.0
+    var selected by remember(pts) { mutableStateOf<Int?>(null) }
     val t0 = pts.first().tMs
     val t1 = pts.last().tMs.coerceAtLeast(t0 + 1)
-    val top = pts.maxOf { it.alt!! } * toUnit
-    val bottom = minOf(0.0, pts.minOf { it.alt!! } * toUnit)
+    val top = pts.maxOf { it.value }
+    val bottom = pts.minOf { it.value }.let { if (fromZero) minOf(0.0, it) else it }
     // From the ground (or below it, for a field under sea level) to the round
     // height over the top: lines 1, 2 or 5 times a power of ten apart, about three.
     val raw = ((top - bottom) / 3).coerceAtLeast(10.0)
@@ -62,15 +74,15 @@ fun AltitudeChart(track: List<TrackPoint>, unit: DistanceUnit, modifier: Modifie
     val hi = lo + step * lines
     val axisStyle = TextStyle(fontSize = 10.sp, color = labelColor)
     // The plot starts past the widest height label.
-    val left = (0..lines).maxOf { measurer.measure(formatElevation((lo + step * it) / toUnit, unit), axisStyle).size.width } + 12f
+    val left = (0..lines).maxOf { measurer.measure(format(lo + step * it), axisStyle).size.width } + 12f
     fun xOf(t: Long, w: Float) = left + (t - t0).toFloat() / (t1 - t0) * (w - left - 8f)
     fun yOf(v: Double, h: Float) = (h - 24f) - ((v - lo) / (hi - lo)).toFloat() * (h - 40f)
     fun nearest(x: Float, w: Float): Int = pts.indices.minBy { abs(xOf(pts[it].tMs, w) - x) }
 
     Canvas(
         modifier
-            .pointerInput(track) { detectTapGestures { o -> selected = nearest(o.x, size.width.toFloat()) } }
-            .pointerInput(track) {
+            .pointerInput(pts) { detectTapGestures { o -> selected = nearest(o.x, size.width.toFloat()) } }
+            .pointerInput(pts) {
                 detectHorizontalDragGestures { change, _ -> selected = nearest(change.position.x, size.width.toFloat()) }
             },
     ) {
@@ -81,9 +93,10 @@ fun AltitudeChart(track: List<TrackPoint>, unit: DistanceUnit, modifier: Modifie
             val v = lo + step * i
             val y = yOf(v, h)
             drawLine(grid, Offset(left, y), Offset(w, y), 1f)
-            drawText(measurer, formatElevation(v / toUnit, unit), Offset(0f, y - 14f), style)
+            drawText(measurer, format(v), Offset(0f, y - 14f), style)
         }
-        drawText(measurer, timeLabel(t0), Offset(left, h - 14f), style)
+        // Measured first: drawn straight off, it's cut to what's left of the canvas below it.
+        drawText(measurer.measure(timeLabel(t0), style), topLeft = Offset(left, h - 14f))
         val end = measurer.measure(timeLabel(t1), style)
         drawText(end, topLeft = Offset(w - end.size.width, h - 14f))
 
@@ -96,7 +109,7 @@ fun AltitudeChart(track: List<TrackPoint>, unit: DistanceUnit, modifier: Modifie
             val area = Path()
             part.forEachIndexed { i, p ->
                 val x = xOf(p.tMs, w)
-                val y = yOf(p.alt!! * toUnit, h)
+                val y = yOf(p.value, h)
                 if (i == 0) {
                     line.moveTo(x, y)
                     area.moveTo(x, base)
@@ -114,12 +127,12 @@ fun AltitudeChart(track: List<TrackPoint>, unit: DistanceUnit, modifier: Modifie
         selected?.let { i ->
             val p = pts[i]
             val x = xOf(p.tMs, w)
-            val y = yOf(p.alt!! * toUnit, h)
+            val y = yOf(p.value, h)
             drawLine(textColor.copy(alpha = 0.4f), Offset(x, 0f), Offset(x, base), 1.5f)
             drawCircle(Color.White, 6.dp.toPx(), Offset(x, y))
             drawCircle(look.paintB, 4.dp.toPx(), Offset(x, y))
             val label = measurer.measure(
-                "${formatElevation(p.alt!!, unit)} · ${timeLabel(p.tMs)}",
+                "${format(p.value)} · ${timeLabel(p.tMs)}",
                 TextStyle(fontSize = 12.sp, color = textColor),
             )
             val lx = (x - label.size.width / 2).coerceIn(left, w - label.size.width)

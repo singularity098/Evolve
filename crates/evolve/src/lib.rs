@@ -4,6 +4,8 @@
 //!
 //! * `data.json`: settings, exercises, routines, programs, workouts, weights
 //! * `tracks/<workout id>.json`: each GPS workout's trail
+//! * `heart/<workout id>.json`: the heart rate during a workout, from a watch
+//! * `steps.json`: each day's steps, read from Health Connect
 //! * `sleep.json`: the nights read from Health Connect
 //! * `session.json` and `session-track.ndjson`: the workout under way
 //!
@@ -23,6 +25,7 @@ use serde::{Deserialize, Serialize};
 pub mod format;
 pub mod geo;
 pub mod glides;
+pub mod heart;
 pub mod model;
 pub mod seed;
 pub mod overview;
@@ -31,6 +34,7 @@ pub mod sleep;
 pub mod stats;
 
 pub use glides::GlideInfo;
+pub use heart::{HeartDetail, HeartLog, HeartSample, HeartSpan, HeartZone};
 pub use model::*;
 pub use session::*;
 pub use overview::{GraphCard, GraphGroup};
@@ -292,6 +296,10 @@ struct ExportFile {
     tracks: HashMap<String, Vec<TrackPoint>>,
     #[serde(default)]
     sleep: Vec<SleepSession>,
+    #[serde(default)]
+    heart: HashMap<String, Vec<HeartSample>>,
+    #[serde(default)]
+    daily_steps: Vec<DaySteps>,
 }
 
 struct Inner {
@@ -299,6 +307,8 @@ struct Inner {
     db: Database,
     /// Oldest first.
     sleep: Vec<SleepSession>,
+    /// Oldest first, one a day.
+    steps: Vec<DaySteps>,
     session: Option<Session>,
     /// The workout under way's trail.
     track: Vec<TrackPoint>,
@@ -343,6 +353,9 @@ impl Inner {
     fn sleep_path(&self) -> PathBuf {
         self.dir.join("sleep.json")
     }
+    fn steps_path(&self) -> PathBuf {
+        self.dir.join("steps.json")
+    }
     fn session_path(&self) -> PathBuf {
         self.dir.join("session.json")
     }
@@ -350,8 +363,14 @@ impl Inner {
         self.dir.join("session-track.ndjson")
     }
     fn track_path(&self, id: &str) -> PathBuf {
+        self.workout_file("tracks", id)
+    }
+    fn heart_path(&self, id: &str) -> PathBuf {
+        self.workout_file("heart", id)
+    }
+    fn workout_file(&self, folder: &str, id: &str) -> PathBuf {
         let safe: String = id.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_').collect();
-        self.dir.join("tracks").join(format!("{safe}.json"))
+        self.dir.join(folder).join(format!("{safe}.json"))
     }
 
     fn save(&self) -> Result<()> {
@@ -360,6 +379,40 @@ impl Inner {
 
     fn save_sleep(&self) -> Result<()> {
         write_atomic(&self.sleep_path(), &serde_json::to_vec(&self.sleep)?)
+    }
+
+    fn save_steps(&self) -> Result<()> {
+        write_atomic(&self.steps_path(), &serde_json::to_vec(&self.steps)?)
+    }
+
+    fn load_heart(&self, id: &str) -> Vec<HeartSample> {
+        fs::read(self.heart_path(id)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+    }
+
+    /// When a workout ended. Where that wasn't kept, the trail knows (the
+    /// time alone leaves out the pauses).
+    fn ended_at(&self, w: &Workout) -> i64 {
+        w.ended_at_ms.unwrap_or_else(|| {
+            let timed = w.started_at_ms + (w.duration_secs * 1000.0) as i64;
+            if w.gps.is_none() {
+                return timed;
+            }
+            self.load_track(&w.id).last().map_or(timed, |p| p.t_ms.max(timed))
+        })
+    }
+
+    /// Days as they are now, over those here; how many were new or changed.
+    fn merge_steps(&mut self, days: Vec<DaySteps>) -> u32 {
+        let mut changed = 0;
+        for d in days {
+            match self.steps.binary_search_by_key(&d.day, |x| x.day) {
+                Ok(i) if self.steps[i] == d => continue,
+                Ok(i) => self.steps[i] = d,
+                Err(i) => self.steps.insert(i, d),
+            }
+            changed += 1;
+        }
+        changed
     }
 
     /// The session has paused itself as of some time back: the trail loses
@@ -438,7 +491,7 @@ impl Engine {
     pub fn new(dir: String) -> Result<Arc<Engine>> {
         let dir = PathBuf::from(dir);
         fs::create_dir_all(dir.join("tracks"))?;
-        let mut inner = Inner { dir, db: Database::default(), sleep: vec![], session: None, track: vec![] };
+        let mut inner = Inner { dir, db: Database::default(), sleep: vec![], steps: vec![], session: None, track: vec![] };
         let data = inner.data_path();
         inner.db = if data.exists() {
             let bytes = fs::read(&data)?;
@@ -468,6 +521,10 @@ impl Engine {
                     let _ = fs::rename(inner.sleep_path(), inner.dir.join(format!("sleep-unreadable-{}.json", now_ms())));
                 }
             }
+        }
+        if let Ok(bytes) = fs::read(inner.steps_path()) {
+            // Unreadable, they're read from Health Connect again.
+            inner.steps = serde_json::from_slice(&bytes).unwrap_or_default();
         }
         if let Ok(bytes) = fs::read(inner.session_path()) {
             inner.session = serde_json::from_slice(&bytes).ok();
@@ -630,6 +687,7 @@ impl Engine {
         let mut g = self.lock();
         g.db.workouts.retain(|w| w.id != id);
         let _ = fs::remove_file(g.track_path(&id));
+        let _ = fs::remove_file(g.heart_path(&id));
         g.save()
     }
 
@@ -828,6 +886,8 @@ impl Engine {
             timer: None,
             breath: None,
             nerve: None,
+            ended_at_ms: None,
+            heart: None,
         });
         g.save()?;
         Ok(id)
@@ -860,6 +920,8 @@ impl Engine {
             timer: None,
             breath: None,
             nerve: None,
+            ended_at_ms: None,
+            heart: None,
         });
         g.save()?;
         Ok(id)
@@ -867,13 +929,71 @@ impl Engine {
 
     pub fn graph(&self, query: GraphQuery) -> GraphSeries {
         let g = self.lock();
-        stats::graph(&g.db, &g.sleep, &query)
+        // Today isn't over: beside whole days its steps would look like a drop.
+        let over = now_ms() - 86_400_000;
+        let days = &g.steps[..g.steps.partition_point(|d| d.start_ms <= over)];
+        stats::graph(&g.db, &g.sleep, days, &query)
     }
 
     /// The Graphs tab's cards for the last `days` (None: all time).
     pub fn graph_cards(&self, days: Option<u32>, now_ms: i64) -> Vec<GraphCard> {
         let g = self.lock();
-        overview::cards(&g.db, &g.sleep, days, now_ms)
+        overview::cards(&g.db, &g.sleep, &g.steps, days, now_ms)
+    }
+
+    // -------------------------------------------------- heart rate, steps
+
+    /// The time of each activity (not car, plane or boat rides) that started
+    /// in `[since_ms, before_ms)`, newest first and at most `limit`, to look
+    /// up its heart rate.
+    pub fn heart_spans(&self, since_ms: i64, before_ms: i64, limit: u32) -> Vec<HeartSpan> {
+        let g = self.lock();
+        g.db.workouts
+            .iter()
+            .filter(|w| w.kind.is_fitness() && w.started_at_ms >= since_ms && w.started_at_ms < before_ms)
+            .take(limit as usize)
+            .map(|w| HeartSpan { workout_id: w.id.clone(), from_ms: w.started_at_ms, to_ms: g.ended_at(w) })
+            .filter(|s| s.to_ms > s.from_ms)
+            .collect()
+    }
+
+    /// Keeps an activity's heart rate; true if it says more than what was
+    /// here (the watch may pass on the rest later, but never takes any back).
+    pub fn put_heart(&self, id: String, samples: Vec<HeartSample>) -> Result<bool> {
+        let mut g = self.lock();
+        let Some(i) = g.db.workouts.iter().position(|w| w.id == id) else { return Ok(false) };
+        let w = &g.db.workouts[i];
+        let samples = heart::tidy(samples, w.started_at_ms, g.ended_at(w));
+        if samples.len() as u32 <= w.heart.as_ref().map_or(0, |h| h.readings) {
+            return Ok(false);
+        }
+        write_atomic(&g.heart_path(&id), &serde_json::to_vec(&samples)?)?;
+        g.db.workouts[i].heart = heart::log(&samples);
+        g.save()?;
+        Ok(true)
+    }
+
+    /// An activity's heart rate, if there is any.
+    pub fn heart_detail(&self, id: String) -> Option<HeartDetail> {
+        let g = self.lock();
+        let w = g.db.workouts.iter().find(|w| w.id == id)?;
+        w.heart.as_ref()?;
+        heart::detail(w, g.load_heart(&id), g.db.settings.max_heart_rate)
+    }
+
+    /// Every day's steps, oldest first.
+    pub fn daily_steps(&self) -> Vec<DaySteps> {
+        self.lock().steps.clone()
+    }
+
+    /// Takes in days as Health Connect has them now; how many were new or changed.
+    pub fn put_steps(&self, days: Vec<DaySteps>) -> Result<u32> {
+        let mut g = self.lock();
+        let changed = g.merge_steps(days);
+        if changed > 0 {
+            g.save_steps()?;
+        }
+        Ok(changed)
     }
 
     // -------------------------------------------------------------- sleep
@@ -1192,6 +1312,8 @@ impl Engine {
         let default_name = self.default_session_name();
         let mut g = self.lock();
         let mut s = g.session.clone().ok_or(EvolveError::NoSession { msg: "No activity is under way".into() })?;
+        // Paused and then finished, it ended at the pause.
+        let stopped_ms = s.paused_at_ms.unwrap_or(now_ms).min(now_ms);
         s.resume(now_ms);
         let elapsed = s.elapsed_ms(now_ms) as f64 / 1000.0;
         let id = new_id();
@@ -1237,6 +1359,8 @@ impl Engine {
             }
         });
         let nerve = s.nerve.clone();
+        // Left on after its timer ran out, it ended with the timer.
+        let ended_at_ms = stopped_ms - ((elapsed - duration).max(0.0) * 1000.0) as i64;
         let w = Workout {
             id: id.clone(),
             kind: s.kind,
@@ -1251,6 +1375,8 @@ impl Engine {
             timer,
             breath,
             nerve,
+            ended_at_ms: Some(ended_at_ms),
+            heart: None,
         };
         if update_routine {
             if let Some(l) = &w.lifting {
@@ -1304,9 +1430,16 @@ impl Engine {
                 (!t.is_empty()).then(|| (w.id.clone(), t))
             })
             .collect();
+        let heart = g
+            .db
+            .workouts
+            .iter()
+            .filter(|w| w.heart.is_some())
+            .map(|w| (w.id.clone(), g.load_heart(&w.id)))
+            .collect();
         let mut db = g.db.clone();
         db.version = DB_VERSION;
-        let file = ExportFile { app: "evolve".into(), exported_at_ms: now_ms, db, tracks, sleep: g.sleep.clone() };
+        let file = ExportFile { app: "evolve".into(), exported_at_ms: now_ms, db, tracks, sleep: g.sleep.clone(), heart, daily_steps: g.steps.clone() };
         Ok(serde_json::to_string_pretty(&file)?)
     }
 
@@ -1322,6 +1455,7 @@ impl Engine {
         if replace {
             for w in &g.db.workouts {
                 let _ = fs::remove_file(g.track_path(&w.id));
+                let _ = fs::remove_file(g.heart_path(&w.id));
             }
             let export_uri = g.db.settings.export_uri.clone();
             let mut db = file.db;
@@ -1334,9 +1468,14 @@ impl Engine {
             for (id, t) in &file.tracks {
                 write_atomic(&g.track_path(id), &serde_json::to_vec(t)?)?;
             }
+            for (id, h) in &file.heart {
+                write_atomic(&g.heart_path(id), &serde_json::to_vec(h)?)?;
+            }
             db.workouts.sort_by(|a, b| b.started_at_ms.cmp(&a.started_at_ms));
             db.upgrade();
             g.db = db;
+            g.steps.clear();
+            g.merge_steps(file.daily_steps);
             g.sleep.clear();
             result.sleep = sleep::merge(&mut g.sleep, file.sleep);
         } else {
@@ -1363,15 +1502,21 @@ impl Engine {
                 if let Some(t) = file.tracks.get(&w.id) {
                     write_atomic(&g.track_path(&w.id), &serde_json::to_vec(t)?)?;
                 }
+                if let Some(h) = file.heart.get(&w.id) {
+                    write_atomic(&g.heart_path(&w.id), &serde_json::to_vec(h)?)?;
+                }
                 result.workouts += 1;
                 g.insert_workout(w);
             }
+            let new: Vec<DaySteps> = file.daily_steps.into_iter().filter(|d| !g.steps.iter().any(|h| h.day == d.day)).collect();
+            g.merge_steps(new);
             // Only sleep that isn't here in any form.
             let new: Vec<SleepSession> = file.sleep.into_iter().filter(|s| !g.sleep.iter().any(|h| h.same_sleep(s))).collect();
             result.sleep = sleep::merge(&mut g.sleep, new);
         }
         g.save()?;
         g.save_sleep()?;
+        g.save_steps()?;
         Ok(result)
     }
 

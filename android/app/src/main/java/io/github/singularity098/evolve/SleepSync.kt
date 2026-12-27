@@ -9,13 +9,12 @@ import androidx.health.connect.client.HealthConnectFeatures
 import androidx.health.connect.client.permission.HealthPermission
 import androidx.health.connect.client.records.HeartRateRecord
 import androidx.health.connect.client.records.OxygenSaturationRecord
-import androidx.health.connect.client.records.Record
 import androidx.health.connect.client.records.RespiratoryRateRecord
 import androidx.health.connect.client.records.SleepSessionRecord
 import androidx.health.connect.client.request.AggregateRequest
-import androidx.health.connect.client.request.ReadRecordsRequest
 import androidx.health.connect.client.time.TimeRangeFilter
 import io.github.singularity098.evolve.core.SleepSession
+import io.github.singularity098.evolve.core.Workout
 import io.github.singularity098.evolve.core.SleepStage
 import io.github.singularity098.evolve.core.SleepStageKind
 import kotlinx.coroutines.CancellationException
@@ -28,11 +27,11 @@ import kotlinx.coroutines.withContext
 import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
-import kotlin.reflect.KClass
 
 /**
  * Reads sleep from Health Connect, where a watch's own app (OHealth, for a OnePlus Watch) puts
- * it, into the engine. It only reads, and only while Evolve is open: on coming to the front, and
+ * it, into the engine, and with it the heart rate of activities and daily steps ([WatchData]).
+ * It only reads, and only while Evolve is open: on coming to the front, and
  * when asked. Nights already here stay if access is taken back.
  */
 class SleepSync(private val context: Context, private val store: Store) {
@@ -47,6 +46,14 @@ class SleepSync(private val context: Context, private val store: Store) {
     private var job: Job? = null
     private var lastSync = 0L
 
+    private val watch = WatchData(context, store)
+    /** What was allowed the last time it was looked up; null before that. */
+    private var access: Set<String>? = null
+    private val _heartAllowed = MutableStateFlow(false)
+    val heartAllowed: StateFlow<Boolean> = _heartAllowed
+    private val _stepsAllowed = MutableStateFlow(false)
+    val stepsAllowed: StateFlow<Boolean> = _stepsAllowed
+
     /** Before access is known: whether this phone has Health Connect at all. */
     private fun available(): Status = when (HealthConnectClient.getSdkStatus(context)) {
         HealthConnectClient.SDK_AVAILABLE -> Status.NOT_CONNECTED
@@ -54,28 +61,28 @@ class SleepSync(private val context: Context, private val store: Store) {
         else -> Status.UNAVAILABLE
     }
 
-    /** What to ask for: sleep, what's measured during it, and older nights where the phone can give them. */
+    /** What to ask for: sleep, what's measured during it (and the heart rate during activities), daily steps, and older nights where the phone can give them. */
     fun permissions(): Set<String> = buildSet {
         add(SLEEP)
         add(HEART)
         add(OXYGEN)
         add(BREATHING)
+        add(WatchData.STEPS)
         val history = HealthConnectClient.getOrCreate(context).features
             .getFeatureStatus(HealthConnectFeatures.FEATURE_READ_HEALTH_DATA_HISTORY)
         if (history == HealthConnectFeatures.FEATURE_STATUS_AVAILABLE) add(HISTORY)
     }
 
     /** The permission screen closed. */
-    fun answered(granted: Set<String>) {
-        // Refused twice, Health Connect stops asking: its own settings are the way then.
-        if (SLEEP !in granted) store.say("Sleep isn't allowed yet: you can allow it in Health Connect, under App permissions")
-        sync(force = true)
-    }
+    fun answered() = sync(force = true, answered = true)
 
     /** Reads what's new; at most every few minutes unless [force]d. */
-    fun sync(force: Boolean = false) {
-        if (job?.isActive == true) return
+    fun sync(force: Boolean = false, answered: Boolean = false) {
+        val before = job
+        if (before?.isActive == true && !answered) return
         job = store.scope.launch {
+            // One under way may have begun with less access.
+            before?.join()
             try {
                 val here = available()
                 if (here != Status.NOT_CONNECTED) {
@@ -84,24 +91,61 @@ class SleepSync(private val context: Context, private val store: Store) {
                 }
                 val client = HealthConnectClient.getOrCreate(context)
                 val granted = client.permissionController.getGrantedPermissions()
-                if (SLEEP !in granted) {
-                    _status.value = Status.NOT_CONNECTED
-                    return@launch
+                _status.value = if (SLEEP in granted) Status.CONNECTED else Status.NOT_CONNECTED
+                _heartAllowed.value = HEART in granted
+                _stepsAllowed.value = WatchData.STEPS in granted
+                // Refused twice, Health Connect stops asking: its own settings are the way then.
+                if (answered && SLEEP !in granted) {
+                    store.say("Sleep isn't allowed yet: you can allow it in Health Connect, under App permissions")
+                } else if (answered && WatchData.STEPS !in granted) {
+                    store.say("Daily steps aren't allowed yet: you can allow them in Health Connect, under App permissions")
                 }
-                val justConnected = _status.value != Status.CONNECTED
-                _status.value = Status.CONNECTED
+                val justConnected = access != granted
+                access = granted
                 val now = System.currentTimeMillis()
                 if (!force && !justConnected && now - lastSync < EVERY_MS) return@launch
                 _syncing.value = true
-                read(client, granted, force)
                 lastSync = now
+                val history = HISTORY in granted
+                // Each on its own: one that can't be read doesn't keep the others back.
+                if (SLEEP in granted) {
+                    attempt("Sleep".takeIf { force }) { read(client, granted, force && !(answered && WatchData.STEPS !in granted)) }
+                }
+                if (WatchData.STEPS in granted) attempt("Daily steps".takeIf { force }) { watch.readSteps(client, history) }
+                if (HEART in granted) attempt(null) { watch.readHeart(client, history) }
             } catch (e: CancellationException) {
                 throw e
             } catch (t: Throwable) {
-                Log.e("evolve", "sleep sync failed", t)
-                if (force) store.say("Sleep could not be read from Health Connect")
+                Log.e("evolve", "health sync failed", t)
+                if (force) store.say("Health Connect could not be read")
             } finally {
                 _syncing.value = false
+            }
+        }
+    }
+
+    /** Runs [f]; if it fails, says that [what] couldn't be read (null: quietly). */
+    private suspend fun attempt(what: String?, f: suspend () -> Unit) {
+        try {
+            f()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (t: Throwable) {
+            Log.e("evolve", "reading from Health Connect failed", t)
+            if (what != null) store.say("$what could not be read from Health Connect")
+        }
+    }
+
+    /** Looks for one activity's heart rate now; [tell] says what came of it. */
+    fun checkHeart(w: Workout, tell: Boolean) {
+        store.scope.launch {
+            attempt("Heart rate".takeIf { tell }) {
+                val found = withContext(Dispatchers.IO) {
+                    store.engine.heartSpans(w.startedAtMs, w.startedAtMs + 1, 10u).find { it.workoutId == w.id }
+                        ?.let { watch.readHeart(HealthConnectClient.getOrCreate(context), it) } == true
+                }
+                if (found) store.refresh()
+                else if (tell) store.say("Not in Health Connect yet: open your watch's app to sync it, then check again")
             }
         }
     }
@@ -192,21 +236,9 @@ class SleepSync(private val context: Context, private val store: Store) {
         )
     }
 
-    /** Every record in the time, page by page. */
-    private suspend fun <T : Record> HealthConnectClient.all(type: KClass<T>, time: TimeRangeFilter): List<T> {
-        val out = mutableListOf<T>()
-        var page: String? = null
-        do {
-            val r = readRecords(ReadRecordsRequest(type, time, pageToken = page))
-            out += r.records
-            page = r.pageToken?.takeIf { it.isNotEmpty() }
-        } while (page != null)
-        return out
-    }
-
     companion object {
         private val SLEEP = HealthPermission.getReadPermission(SleepSessionRecord::class)
-        private val HEART = HealthPermission.getReadPermission(HeartRateRecord::class)
+        private val HEART = WatchData.HEART
         private val OXYGEN = HealthPermission.getReadPermission(OxygenSaturationRecord::class)
         private val BREATHING = HealthPermission.getReadPermission(RespiratoryRateRecord::class)
         private const val HISTORY = HealthPermission.PERMISSION_READ_HEALTH_DATA_HISTORY

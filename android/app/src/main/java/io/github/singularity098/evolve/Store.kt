@@ -7,6 +7,7 @@ import android.util.Log
 import io.github.singularity098.evolve.core.Engine
 import io.github.singularity098.evolve.core.GpsLive
 import io.github.singularity098.evolve.core.AppLibrary
+import io.github.singularity098.evolve.core.Metric
 import io.github.singularity098.evolve.core.Session
 import io.github.singularity098.evolve.core.Settings
 import io.github.singularity098.evolve.core.WorkoutKind
@@ -71,8 +72,10 @@ class Store(private val context: Context) {
     val messages = MutableSharedFlow<String>(extraBufferCapacity = 16)
     /** A workout to show in the History tab (after saving one, or from the calendar). */
     val showWorkout = MutableSharedFlow<String>(extraBufferCapacity = 4)
+    /** A graph to show in the Graphs tab, which clears this. */
+    val showGraph = MutableStateFlow<Metric?>(null)
 
-    /** Sleep, from Health Connect. */
+    /** Sleep, activities' heart rate and daily steps, from Health Connect. */
     val sleep = SleepSync(context, this)
     /** Health Connect asked what its data is used for: a dialog says. */
     val explainSleep = MutableStateFlow(false)

@@ -204,7 +204,7 @@ private fun MainSettings(store: Store, host: Host, open: (SettingsPage) -> Unit)
             }
         }
 
-        item { SectionTitle("Sleep") }
+        item { SectionTitle("Sleep and heart rate") }
         item {
             val status by store.sleep.status.collectAsStateWithLifecycle()
             NavRow(EvolveIcons.Moon, "Health Connect", sleepStatusText(status)) {
@@ -218,6 +218,18 @@ private fun MainSettings(store: Store, host: Host, open: (SettingsPage) -> Unit)
         item {
             StepRow("Sleep goal", formatHoursMinutes(s.sleepGoalMin.toDouble() * 60), "What the sleep score takes as a full night") { d ->
                 store.updateSettings { it.copy(sleepGoalMin = (it.sleepGoalMin.toInt() + d * 15).coerceIn(240, 720).toUInt()) }
+            }
+        }
+
+        item {
+            val max = s.maxHeartRate.toInt()
+            StepRow("Highest heart rate", if (max == 0) "Not set" else "$max bpm", "For the heart rate zones. A rough guess is 220 less your age") { d ->
+                store.updateSettings {
+                    val now = it.maxHeartRate.toInt()
+                    // Below the lowest it's not set again.
+                    val next = if (now == 0) 185 else (now + d).coerceAtMost(230)
+                    it.copy(maxHeartRate = if (next < 120) 0u else next.toUInt())
+                }
             }
         }
 

@@ -233,6 +233,8 @@ pub struct Settings {
     pub reminders: Vec<Reminder>,
     /// How long a full night's sleep is, for the sleep score.
     pub sleep_goal_min: u32,
+    /// The fastest the heart goes, for the heart rate zones; 0 until it's set.
+    pub max_heart_rate: u32,
 }
 
 /// A notification at a time of day, on some days of the week, that starts
@@ -340,6 +342,7 @@ impl Default for Settings {
             collapsed_groups: vec![],
             reminders: vec![],
             sleep_goal_min: 480,
+            max_heart_rate: 0,
         }
     }
 }
@@ -614,6 +617,13 @@ pub struct Workout {
     pub breath: Option<BreathLog>,
     #[serde(default)]
     pub nerve: Option<NerveLog>,
+    /// When it really ended: `duration_secs` leaves out the pauses. Missing
+    /// from entries by hand and those saved before this was kept.
+    #[serde(default)]
+    pub ended_at_ms: Option<i64>,
+    /// The heart rate during it, from a watch.
+    #[serde(default)]
+    pub heart: Option<crate::heart::HeartLog>,
 }
 
 impl Workout {
@@ -663,6 +673,17 @@ pub struct TrackPoint {
     /// A new segment starts after each pause: the trail isn't joined across it.
     #[serde(default)]
     pub seg: u32,
+}
+
+/// A day's steps, all of them: from Health Connect, not the pedometer an
+/// activity counts with. What `steps.json` and an export hold.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
+pub struct DaySteps {
+    /// Days since 1970, by the calendar where they were walked.
+    pub day: i64,
+    /// Its local midnight.
+    pub start_ms: i64,
+    pub steps: u32,
 }
 
 /// The whole database: what `data.json` holds, without the GPS tracks

@@ -22,12 +22,14 @@
     <!-- Steps on walks, runs and hikes: the phone's pedometer. -->
     <uses-permission android:name="android.permission.ACTIVITY_RECOGNITION" />
 
-    <!-- Sleep (and the heart rate, blood oxygen and breathing during it) that a watch's app
+    <!-- Sleep (and the heart rate, blood oxygen and breathing during it), the heart rate during
+         activities and daily steps that a watch's app
          keeps in Health Connect; the last is for nights from before Evolve was let in. -->
     <uses-permission android:name="android.permission.health.READ_SLEEP" />
     <uses-permission android:name="android.permission.health.READ_HEART_RATE" />
     <uses-permission android:name="android.permission.health.READ_OXYGEN_SATURATION" />
     <uses-permission android:name="android.permission.health.READ_RESPIRATORY_RATE" />
+    <uses-permission android:name="android.permission.health.READ_STEPS" />
     <uses-permission android:name="android.permission.health.READ_HEALTH_DATA_HISTORY" />
 
     <!-- Health Connect is an app of its own before Android 14. -->

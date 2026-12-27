@@ -67,7 +67,7 @@ interface Host {
      * [steps], asks for the pedometer too (the activity goes ahead without it if refused).
      */
     fun withLocation(steps: Boolean, then: () -> Unit)
-    /** Asks for access to the sleep in Health Connect (or for Health Connect itself, where it's missing). */
+    /** Asks for access to the sleep, heart rate and steps in Health Connect (or for Health Connect itself, where it's missing). */
     fun connectSleep()
     fun openHealthConnect()
     fun pickExportFolder()
@@ -128,6 +128,8 @@ fun EvolveRoot(store: Store, host: Host) {
                 tab = Tab.History
             }
         }
+        val showGraph by store.showGraph.collectAsStateWithLifecycle()
+        LaunchedEffect(showGraph) { if (showGraph != null) tab = Tab.Graphs }
         // A reminder's notification, tapped: Home starts its activity, unless one's under way.
         val pendingStart by store.pendingStart.collectAsStateWithLifecycle()
         LaunchedEffect(pendingStart, hasSession) {
