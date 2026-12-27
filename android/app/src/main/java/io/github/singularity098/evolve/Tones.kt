@@ -13,6 +13,7 @@ import android.os.VibratorManager
 import io.github.singularity098.evolve.core.BreathMove
 import io.github.singularity098.evolve.core.OtherAudio
 import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
 import kotlin.math.PI
@@ -77,7 +78,11 @@ class Tones(private val context: Context) {
         focus = null
     }
 
+    /** No more sounds after this: the ones already asked for are heard out, then the thread ends. */
+    fun close() = player.shutdown()
+
     private fun play(samples: ShortArray) {
+        if (player.isShutdown) return
         player.execute {
             try {
                 release?.cancel(false)
@@ -104,7 +109,13 @@ class Tones(private val context: Context) {
                 track.release()
             } catch (_: Exception) {
             } finally {
-                release = if (focus != null) player.schedule({ giveFocus() }, 1500, TimeUnit.MILLISECONDS) else null
+                release = if (focus == null) null else try {
+                    player.schedule({ giveFocus() }, 1500, TimeUnit.MILLISECONDS)
+                } catch (_: RejectedExecutionException) {
+                    // Closed meanwhile: nothing can be put off any more.
+                    giveFocus()
+                    null
+                }
             }
         }
     }

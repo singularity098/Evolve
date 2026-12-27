@@ -13,6 +13,7 @@ import androidx.core.app.NotificationCompat
 import io.github.singularity098.evolve.core.Reminder
 import io.github.singularity098.evolve.core.WorkoutKind
 import io.github.singularity098.evolve.core.kindLabel
+import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
@@ -23,16 +24,24 @@ import java.time.ZoneId
  * tapped. Each enabled reminder has one alarm, for its next time; going off, it shows the
  * notification and sets the one after. Alarms don't outlast a restart of the phone (or a
  * change of clock or time zone), so they're all set again then, and whenever the
- * reminders change.
+ * reminders change. One whose time came just before that and hasn't shown (another reminder
+ * at the same minute, a dozing phone, one switched off) still goes off, then.
  */
 object Reminders {
     const val CHANNEL = "reminders"
     /** On MainActivity's intent: the activity to start ([WorkoutKind]'s name). */
     const val EXTRA_START = "start_kind"
     private const val EXTRA_ID = "reminder_id"
-    private const val ACTION_FIRE = "io.github.singularity098.evolve.REMINDER"
+    /** The time the alarm was set for. */
+    private const val EXTRA_DUE = "reminder_due"
+    internal const val ACTION_FIRE = "io.github.singularity098.evolve.REMINDER"
     private const val PREFS = "reminders"
     private const val KEY_SET = "scheduled"
+    /** With a reminder's id: when its alarm is due, and the last one that was shown. */
+    private const val KEY_DUE = "due:"
+    private const val KEY_SHOWN = "shown:"
+    /** How late a reminder is still worth showing. */
+    private const val LATE_MS = 30 * 60_000L
 
     /** The next time [r] goes off after [now], or null if it never does. */
     fun next(r: Reminder, now: LocalDateTime = LocalDateTime.now()): LocalDateTime? {
@@ -55,15 +64,36 @@ object Reminders {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val before = prefs.getStringSet(KEY_SET, emptySet()).orEmpty()
         val now = mutableSetOf<String>()
+        val edit = prefs.edit()
         for (r in reminders) {
-            val pi = alarmIntent(context, r.id)
-            am.cancel(pi)
-            val at = next(r) ?: continue
-            setAlarm(am, at.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(), pi)
+            val missed = prefs.getLong(KEY_DUE + r.id, 0).takeIf { missed(r, it, prefs.getLong(KEY_SHOWN + r.id, 0)) }
+            val due = missed ?: nextMs(r)
+            if (due == null) {
+                am.cancel(alarmIntent(context, r.id, 0))
+                edit.remove(KEY_DUE + r.id)
+                continue
+            }
+            // One set for a time that has passed goes off at once.
+            setAlarm(am, due, alarmIntent(context, r.id, due))
+            edit.putLong(KEY_DUE + r.id, due)
             now += r.id
         }
-        for (gone in before - reminders.map { it.id }.toSet()) am.cancel(alarmIntent(context, gone))
-        prefs.edit().putStringSet(KEY_SET, now).apply()
+        for (gone in before - reminders.map { it.id }.toSet()) {
+            am.cancel(alarmIntent(context, gone, 0))
+            edit.remove(KEY_DUE + gone).remove(KEY_SHOWN + gone)
+        }
+        edit.putStringSet(KEY_SET, now).apply()
+    }
+
+    private fun nextMs(r: Reminder): Long? = next(r)?.atZone(ZoneId.systemDefault())?.toInstant()?.toEpochMilli()
+
+    /** Whether [r]'s alarm for [due] should have gone off by now, not long ago, and wasn't shown. */
+    private fun missed(r: Reminder, due: Long, shown: Long): Boolean {
+        val now = System.currentTimeMillis()
+        if (!r.enabled || due == shown || due > now || now - due > LATE_MS) return false
+        // Not if the reminder has been given another time since.
+        val at = Instant.ofEpochMilli(due).atZone(ZoneId.systemDefault()).toLocalDateTime()
+        return next(r, at.minusMinutes(1)) == at
     }
 
     /** Whether reminders can go off on the minute (Android 12 on may ask the person to allow it). */
@@ -83,19 +113,27 @@ object Reminders {
         }
     }
 
-    private fun alarmIntent(context: Context, id: String): PendingIntent = PendingIntent.getBroadcast(
+    private fun alarmIntent(context: Context, id: String, due: Long): PendingIntent = PendingIntent.getBroadcast(
         context, id.hashCode(),
-        Intent(context, ReminderReceiver::class.java).setAction(ACTION_FIRE).putExtra(EXTRA_ID, id).setData(android.net.Uri.parse("evolve-reminder:$id")),
+        Intent(context, ReminderReceiver::class.java).setAction(ACTION_FIRE)
+            .putExtra(EXTRA_ID, id).putExtra(EXTRA_DUE, due).setData(android.net.Uri.parse("evolve-reminder:$id")),
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
 
-    /** A reminder's alarm went off: its notification, then its next alarm. */
-    internal fun fire(context: Context, id: String) {
-        val store = (context.applicationContext as EvolveApplication).store
-        val all = store.settings.reminders
-        val r = all.firstOrNull { it.id == id } ?: return
-        if (r.enabled) notify(context, r)
-        schedule(context, all)
+    /** A reminder's alarm went off: its notification, then its next alarm (the others keep theirs). */
+    internal fun fire(context: Context, intent: Intent) {
+        val id = intent.getStringExtra(EXTRA_ID) ?: return
+        val due = intent.getLongExtra(EXTRA_DUE, 0)
+        val r = (context.applicationContext as EvolveApplication).store.settings.reminders.firstOrNull { it.id == id } ?: return
+        if (!r.enabled) return
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        // The alarm may start the app, which sets this one again as missed before it gets here: once is enough.
+        if (due != 0L && prefs.getLong(KEY_SHOWN + id, 0) == due) return
+        if (due > System.currentTimeMillis() + 60_000) return
+        notify(context, r)
+        val next = nextMs(r) ?: return
+        prefs.edit().putLong(KEY_SHOWN + id, due).putLong(KEY_DUE + id, next).apply()
+        context.getSystemService(AlarmManager::class.java)?.let { setAlarm(it, next, alarmIntent(context, id, next)) }
     }
 
     fun ensureChannel(context: Context) {
@@ -144,7 +182,7 @@ class ReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val store = (context.applicationContext as EvolveApplication).store
         when (intent.action) {
-            "io.github.singularity098.evolve.REMINDER" -> intent.getStringExtra("reminder_id")?.let { Reminders.fire(context, it) }
+            Reminders.ACTION_FIRE -> Reminders.fire(context, intent)
             else -> Reminders.schedule(context, store.settings.reminders)
         }
     }

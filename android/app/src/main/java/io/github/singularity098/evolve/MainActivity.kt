@@ -82,7 +82,13 @@ class MainActivity : ComponentActivity(), Host {
             notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
         preferFastestRefreshRate()
-        if (savedInstanceState == null) {
+        // The app's process can end while a file picker is up: what it was opened for comes back with it.
+        gpxFor = savedInstanceState?.getString(STATE_GPX_FOR)
+        importReplace = savedInstanceState?.getBoolean(STATE_IMPORT_REPLACE) == true
+        // Opened again from the recent apps, it gets the intent it was first started with: a
+        // reminder tapped yesterday mustn't start its activity again.
+        val again = intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+        if (savedInstanceState == null && !again) {
             Reminders.startKind(intent)?.let { store.pendingStart.value = it }
             if (SleepSync.asksForReasons(intent)) store.explainSleep.value = true
         }
@@ -95,6 +101,12 @@ class MainActivity : ComponentActivity(), Host {
             }
             EvolveRoot(store, this)
         }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString(STATE_GPX_FOR, gpxFor)
+        outState.putBoolean(STATE_IMPORT_REPLACE, importReplace)
     }
 
     // A reminder tapped while the app was open already.
@@ -196,5 +208,10 @@ class MainActivity : ComponentActivity(), Host {
         val lp = window.attributes
         lp.preferredDisplayModeId = best.modeId
         window.attributes = lp
+    }
+
+    private companion object {
+        const val STATE_GPX_FOR = "gpx_for"
+        const val STATE_IMPORT_REPLACE = "import_replace"
     }
 }

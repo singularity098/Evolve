@@ -1,5 +1,6 @@
 package io.github.singularity098.evolve.ui
 
+import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -45,7 +46,6 @@ import io.github.singularity098.evolve.core.formatDuration
 import io.github.singularity098.evolve.core.formatHoursMinutes
 import io.github.singularity098.evolve.core.formatNumber
 import io.github.singularity098.evolve.core.glideCatalogue
-import java.net.URLDecoder
 
 /** Settings' own pages, opened from its list. */
 private enum class SettingsPage { Main, Exercises, Routines, Programs, BodyWeights, Reminders }
@@ -90,8 +90,8 @@ private fun MainSettings(store: Store, host: Host, open: (SettingsPage) -> Unit)
         item { Text("Settings", Modifier.padding(start = 16.dp, top = 16.dp), style = MaterialTheme.typography.headlineMedium) }
 
         item { SectionTitle("Design your activities") }
-        item { NavRow(EvolveIcons.Dumbbell, "Routines", "${library.routines.size} weight-lifting routines: exercises, sets, reps, weights, rest") { open(SettingsPage.Routines) } }
-        item { NavRow(EvolveIcons.Timer, "Interval programs", "${library.programs.size} timer programs for the stationary bike") { open(SettingsPage.Programs) } }
+        item { NavRow(EvolveIcons.Dumbbell, "Routines", "${counted(library.routines.size, "weight-lifting routine")}: exercises, sets, reps, weights, rest") { open(SettingsPage.Routines) } }
+        item { NavRow(EvolveIcons.Timer, "Interval programs", "${counted(library.programs.size, "timer program")} for the stationary bike") { open(SettingsPage.Programs) } }
         item { NavRow(EvolveIcons.Edit, "Exercises", "${library.exercises.size} in the library") { open(SettingsPage.Exercises) } }
         item { NavRow(EvolveIcons.Scale, "Body weight", "Every weigh-in") { open(SettingsPage.BodyWeights) } }
         item {
@@ -227,7 +227,7 @@ private fun MainSettings(store: Store, host: Host, open: (SettingsPage) -> Unit)
                 store.updateSettings {
                     val now = it.maxHeartRate.toInt()
                     // Below the lowest it's not set again.
-                    val next = if (now == 0) 185 else (now + d).coerceAtMost(230)
+                    val next = if (now == 0) (if (d > 0) 185 else 0) else (now + d).coerceAtMost(230)
                     it.copy(maxHeartRate = if (next < 120) 0u else next.toUInt())
                 }
             }
@@ -283,7 +283,7 @@ private fun MainSettings(store: Store, host: Host, open: (SettingsPage) -> Unit)
                 supportingContent = {
                     Text(
                         if (s.exportUri.isEmpty()) "None chosen"
-                        else URLDecoder.decode(s.exportUri.substringAfterLast("/tree/"), "UTF-8").replace("primary:", "Internal storage/")
+                        else Uri.decode(s.exportUri.substringAfterLast("/tree/")).replace("primary:", "Internal storage/")
                     )
                 },
             )

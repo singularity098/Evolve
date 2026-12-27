@@ -82,7 +82,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.Instant
-import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.ZoneId
@@ -177,6 +176,8 @@ fun RoutePlanner(store: Store, onClose: () -> Unit) {
     val stops = remember { mutableStateListOf<Stop>() }
     var byRoad by rememberSaveable { mutableStateOf(true) }
     var way by remember { mutableStateOf(Way(emptyList(), 0.0, false)) }
+    // What the way was found for: anything else, and it's out of date.
+    var wayFor by remember { mutableStateOf<Pair<List<Stop>, WorkoutKind>?>(null) }
     var routing by remember { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
     var results by remember { mutableStateOf<List<FoundPlace>?>(null) }
@@ -193,12 +194,14 @@ fun RoutePlanner(store: Store, onClose: () -> Unit) {
     LaunchedEffect(stopsNow, kind) {
         if (stopsNow.size < 2 || stopsNow.none { it.byRoad } || !roads) {
             way = findWay(stopsNow, kind)
+            wayFor = stopsNow to kind
             routing = false
             return@LaunchedEffect
         }
-        delay(400)
         routing = true
+        delay(400)
         way = withContext(Dispatchers.IO) { findWay(stopsNow, kind) }
+        wayFor = stopsNow to kind
         routing = false
     }
     // Long straight legs (a flight's) are drawn as they'll be saved: along great circles.
@@ -359,7 +362,7 @@ fun RoutePlanner(store: Store, onClose: () -> Unit) {
                     FilledTonalIconButton(onClick = { refit++ }, enabled = stops.isNotEmpty(), modifier = Modifier.size(40.dp)) {
                         Icon(EvolveIcons.Fit, "Show the whole route")
                     }
-                    OutlinedButton(onClick = { saving = true }, enabled = stops.size >= 2 && !routing) { Text("Next") }
+                    OutlinedButton(onClick = { saving = true }, enabled = stopsNow.size >= 2 && wayFor == stopsNow to kind) { Text("Next") }
                 }
             }
         }
@@ -395,11 +398,10 @@ private fun SaveRouteDialog(
     val estimate = ((estimateSecs / 300.0).roundToLong() * 5).coerceAtLeast(5)
     var hours by remember { mutableStateOf((estimate / 60).toString()) }
     var minutes by remember { mutableStateOf((estimate % 60).toString()) }
-    var date by remember { mutableStateOf(LocalDate.now()) }
-    // Today: ended about now. Another day: as the clock says, to be set.
-    var time by remember {
-        mutableStateOf(LocalTime.now().minusMinutes(estimate).withSecond(0).withNano(0).let { it.withMinute(it.minute / 5 * 5) })
-    }
+    // As if it ended about now, so a long one may have begun the day before.
+    val begun = remember { LocalDateTime.now().minusMinutes(estimate).withSecond(0).withNano(0).let { it.withMinute(it.minute / 5 * 5) } }
+    var date by remember { mutableStateOf(begun.toLocalDate()) }
+    var time by remember { mutableStateOf(begun.toLocalTime()) }
     var name by remember { mutableStateOf("") }
     var named by remember { mutableStateOf(false) }
     var notes by remember { mutableStateOf("") }

@@ -96,9 +96,14 @@ fun RemindersPage(store: Store, onClose: () -> Unit) {
                 item {
                     ListItem(
                         modifier = Modifier.clickable {
-                            context.startActivity(
-                                Intent(AndroidSettings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:${context.packageName}"))
-                            )
+                            try {
+                                context.startActivity(
+                                    Intent(AndroidSettings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:${context.packageName}"))
+                                )
+                            } catch (_: Exception) {
+                                // A phone without that page.
+                                store.say("Android's settings could not be opened: look for “Alarms & reminders” there")
+                            }
                         },
                         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                         headlineContent = { Text("Allow reminders on the minute") },

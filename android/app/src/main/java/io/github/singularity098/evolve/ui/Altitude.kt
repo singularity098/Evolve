@@ -135,7 +135,8 @@ fun TimeChart(pts: List<TimePoint>, modifier: Modifier = Modifier, fromZero: Boo
                 "${format(p.value)} · ${timeLabel(p.tMs)}",
                 TextStyle(fontSize = 12.sp, color = textColor),
             )
-            val lx = (x - label.size.width / 2).coerceIn(left, w - label.size.width)
+            // Clear of the numbers, unless large text leaves no room for that.
+            val lx = (x - label.size.width / 2).coerceAtLeast(left).coerceAtMost(w - label.size.width).coerceAtLeast(0f)
             drawText(label, topLeft = Offset(lx, 0f))
         }
     }

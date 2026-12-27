@@ -256,7 +256,7 @@ fun TrailMap(
             fitted = recenter
             placed = true
             val m = map ?: return@LaunchedEffect
-            val distinct = (trail.map { LatLng(it.lat, it.lon) } + stops.map { LatLng(it.lat, it.lon) }).distinct()
+            val distinct = joined(trail.map { LatLng(it.lat, it.lon) } + stops.map { LatLng(it.lat, it.lon) }).distinct()
             val update = if (distinct.size == 1) {
                 CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().target(distinct[0]).zoom(15.0).build())
             } else {
@@ -356,13 +356,34 @@ private fun headingOf(h: Location, trail: List<TrackPoint>): Float? {
  */
 private fun trailGeoJson(trail: List<TrackPoint>): Pair<String, String> {
     val filled = filledSeg()
-    val segs = trail.groupBy { it.seg }.filter { it.value.size >= 2 }
+    val lons = joinedLons(trail.map { it.lon })
+    val segs = trail.mapIndexed { i, p -> if (p.lon == lons[i]) p else p.copy(lon = lons[i]) }.groupBy { it.seg }.filter { it.value.size >= 2 }
     fun lines(keep: (UInt) -> Boolean) = FeatureCollection.fromFeatures(
         segs.filterKeys(keep).values.map { seg ->
             Feature.fromGeometry(LineString.fromLngLats(simplify(seg, 2.0).map { Point.fromLngLat(it.lon, it.lat) }))
         }
     ).toJson()
     return lines { it != filled } to lines { it == filled }
+}
+
+/**
+ * Longitudes that carry on past 180° (181°, not -179°) where the way crosses the date line: a line
+ * or a box from one to the other then goes the short way, not round the world.
+ */
+private fun joinedLons(lons: List<Double>): List<Double> {
+    var turn = 0.0
+    return lons.mapIndexed { i, lon ->
+        if (i > 0) {
+            val step = lon - lons[i - 1]
+            if (step > 180) turn -= 360 else if (step < -180) turn += 360
+        }
+        lon + turn
+    }
+}
+
+private fun joined(points: List<LatLng>): List<LatLng> {
+    val lons = joinedLons(points.map { it.longitude })
+    return points.mapIndexed { i, p -> LatLng(p.latitude, lons[i]) }
 }
 
 /** Douglas-Peucker, without recursion (a trail can have tens of thousands of points). */

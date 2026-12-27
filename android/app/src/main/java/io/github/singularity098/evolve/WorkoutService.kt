@@ -23,6 +23,7 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
 import android.util.Log
 import android.view.View
 import android.widget.RemoteViews
@@ -32,6 +33,7 @@ import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import io.github.singularity098.evolve.ui.EvolveBackground
 import io.github.singularity098.evolve.ui.MapStylesToCache
+import io.github.singularity098.evolve.ui.elapsedMs
 import io.github.singularity098.evolve.ui.lookNamed
 import io.github.singularity098.evolve.core.BreathMode
 import io.github.singularity098.evolve.core.BreathPhase
@@ -49,16 +51,10 @@ import io.github.singularity098.evolve.core.kindCountsSteps
 import io.github.singularity098.evolve.core.kindLabel
 import io.github.singularity098.evolve.core.kindUsesGps
 
-/**
- * Runs while a workout is under way, so it goes on with the screen off or
- * the app in the background: the notification, the GPS for walks, runs,
- * hikes and rides, and the sounds that mark the end of a rest, each
- * interval, a meditation's end, a breath round's recovery and each step of a paced breath.
- */
-/** Each set slot's views in the notification layouts: the frame, its circle, its reps. */
 /** The grey of a set still to do in the notification, its ring and number. */
 private const val SET_GREY = 0xFF9AA0A6.toInt()
 
+/** Each set slot's views in the notification layouts: the frame, its circle, its reps. */
 private val SET_IDS = arrayOf(
     intArrayOf(R.id.set0, R.id.set0_circle, R.id.set0_reps),
     intArrayOf(R.id.set1, R.id.set1_circle, R.id.set1_reps),
@@ -69,6 +65,12 @@ private val SET_IDS = arrayOf(
     intArrayOf(R.id.set6, R.id.set6_circle, R.id.set6_reps),
 )
 
+/**
+ * Runs while a workout is under way, so it goes on with the screen off or
+ * the app in the background: the notification, the GPS for walks, runs,
+ * hikes and rides, and the sounds that mark the end of a rest, each
+ * interval, a meditation's end, a breath round's recovery and each step of a paced breath.
+ */
 class WorkoutService : Service() {
     companion object {
         private const val CHANNEL = "workout"
@@ -84,6 +86,9 @@ class WorkoutService : Service() {
         private const val EXTRA_SET = "set"
         /** How many set circles the notification has room for. */
         private const val SLOTS = 7
+        /** The phone is kept awake this long at a time, renewed well before it runs out. */
+        private const val AWAKE_MS = 30 * 60_000L
+        private const val AWAKE_AGAIN_MS = 10 * 60_000L
 
         fun start(context: Context) {
             try {
@@ -103,12 +108,20 @@ class WorkoutService : Service() {
     private lateinit var tones: Tones
     private val handler = Handler(Looper.getMainLooper())
     private var wakeLock: PowerManager.WakeLock? = null
+    /** When it was last renewed, by the time since the phone started. */
+    private var awakeAt = 0L
     private var locationManager: LocationManager? = null
     private var gpsOn = false
     private var stepsOn = false
     /** The step counter's last reading (steps since the phone started); null until the first. */
     private var lastStepReading: Float? = null
-    private var placeAsked = false
+    // Asking for the place's name: whether an answer is awaited, how often it was asked, and when to ask again.
+    private var placeAsking = false
+    private var placeTries = 0
+    private var placeAgainAt = 0L
+
+    /** Whether this service has seen its workout yet: later starts only wake it up. */
+    private var begun = false
 
     // What has been sounded already, so each cue plays once.
     private var restNotified: Long? = null
@@ -204,19 +217,38 @@ class WorkoutService : Service() {
             // The timers and cues must keep time with the screen off.
             wakeLock = (getSystemService(POWER_SERVICE) as PowerManager)
                 .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "evolve:workout")
-                .apply { acquire(6 * 3600 * 1000L) }
+                .apply { setReferenceCounted(false) }
+            stayAwake()
         }
         if (withGps) startGps()
         if (kindCountsSteps(session.kind)) startSteps()
-        // A rest that ended while nothing was running isn't announced late.
-        session.lifting?.restUntilMs?.let { if (it <= System.currentTimeMillis()) restNotified = it }
+        if (!begun) {
+            begun = true
+            alreadyOver(session)
+        }
         handler.removeCallbacks(tick)
         handler.post(tick)
         return START_STICKY
     }
 
+    /** What ended while nothing was running (a rest, a timer, a meditation) isn't announced late. */
+    private fun alreadyOver(s: Session) {
+        val now = System.currentTimeMillis()
+        s.lifting?.restUntilMs?.let { if (it <= now) restNotified = it }
+        timerDone = s.timer != null && store.engine.timerStatus(now)?.finished == true
+        meditationDone = s.meditation?.let { elapsedMs(s, now) >= it.targetSecs.toLong() * 1000 } == true
+        breathDone = store.engine.pacedBreathStatus(now)?.finished == true
+    }
+
+    /** Keeps the processor going for the next while, however long the workout gets. */
+    private fun stayAwake() {
+        awakeAt = SystemClock.elapsedRealtime()
+        wakeLock?.acquire(AWAKE_MS)
+    }
+
     override fun onDestroy() {
         handler.removeCallbacks(tick)
+        tones.close()
         clearAlert()
         stopGps()
         stopSteps()
@@ -283,7 +315,9 @@ class WorkoutService : Service() {
                 lat = loc.latitude,
                 lon = loc.longitude,
                 alt = if (loc.hasAltitude()) loc.altitude else null,
-                tMs = loc.time,
+                // When the fix was made, by this phone's clock, as everything else here is: the
+                // satellites' time can be seconds (or, with the clock set by hand, minutes) off it.
+                tMs = System.currentTimeMillis() - (SystemClock.elapsedRealtimeNanos() - loc.elapsedRealtimeNanos).coerceAtLeast(0) / 1_000_000,
                 accuracy = if (loc.hasAccuracy()) loc.accuracy.toDouble() else 10.0,
                 seg = 0u,
             ),
@@ -299,16 +333,32 @@ class WorkoutService : Service() {
             if (s.kind != WorkoutKind.DRIVE && s.kind != WorkoutKind.PLANE) {
                 MapCache.ensure(this, loc.latitude, loc.longitude, store.settings.mapCacheMiles, MapStylesToCache)
             }
-            if (!placeAsked && s.gps?.placeName.isNullOrEmpty()) {
-                placeAsked = true
-                val lat = loc.latitude
-                val lon = loc.longitude
-                Thread {
-                    val name = Places.nameFor(this, lat, lon)
-                    if (name != null) handler.post { store.live { setPlaceName(name) } }
-                }.start()
-            }
+            if (s.gps?.placeName.isNullOrEmpty()) askPlace(s, loc)
         }
+    }
+
+    /**
+     * Finds a name for where it started. With no answer (no signal at the trailhead), it asks
+     * again after a minute, then after longer and longer, up to every half hour.
+     */
+    private fun askPlace(s: Session, loc: Location) {
+        val now = SystemClock.elapsedRealtime()
+        if (placeAsking || now < placeAgainAt) return
+        placeAsking = true
+        val start = store.trail.value.firstOrNull()
+        val lat = start?.lat ?: loc.latitude
+        val lon = start?.lon ?: loc.longitude
+        val app = applicationContext
+        Thread {
+            val name = Places.nameFor(app, lat, lon)
+            handler.post {
+                placeAsking = false
+                placeAgainAt = SystemClock.elapsedRealtime() + (60_000L shl placeTries.coerceAtMost(5)).coerceAtMost(30 * 60_000L)
+                placeTries++
+                // It may have ended meanwhile, and another begun somewhere else.
+                if (name != null && store.session.value?.startedAtMs == s.startedAtMs) store.live { setPlaceName(name) }
+            }
+        }.start()
     }
 
     /** Paused by itself: a cue for too fast; a ringing notification for back at the start. */
@@ -378,9 +428,10 @@ class WorkoutService : Service() {
     }
 
     private fun step(s: Session) {
+        if (SystemClock.elapsedRealtime() - awakeAt >= AWAKE_AGAIN_MS) stayAwake()
         val now = System.currentTimeMillis()
         val paused = s.pausedAtMs != null
-        var text = formatDuration(s.startedAtMs.let { (now - it - s.pausedMs - (s.pausedAtMs?.let { p -> now - p } ?: 0)) / 1000.0 })
+        var text = formatDuration(elapsedMs(s, now) / 1000.0)
 
         s.lifting?.let { l ->
             val until = l.restUntilMs
@@ -415,8 +466,7 @@ class WorkoutService : Service() {
             }
         }
         s.meditation?.let { m ->
-            val el = s.startedAtMs.let { now - it - s.pausedMs - (s.pausedAtMs?.let { p -> now - p } ?: 0) }
-            if (!paused && !meditationDone && el >= m.targetSecs.toLong() * 1000) {
+            if (!paused && !meditationDone && elapsedMs(s, now) >= m.targetSecs.toLong() * 1000) {
                 meditationDone = true
                 tones.bell()
             }

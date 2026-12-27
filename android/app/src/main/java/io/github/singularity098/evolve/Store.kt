@@ -10,9 +10,12 @@ import io.github.singularity098.evolve.core.AppLibrary
 import io.github.singularity098.evolve.core.Metric
 import io.github.singularity098.evolve.core.Session
 import io.github.singularity098.evolve.core.Settings
+import io.github.singularity098.evolve.core.Routine
+import io.github.singularity098.evolve.core.TimerProgram
 import io.github.singularity098.evolve.core.WorkoutKind
 import io.github.singularity098.evolve.core.TrackPoint
 import io.github.singularity098.evolve.core.exportFileName
+import io.github.singularity098.evolve.ui.counted
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -97,7 +100,7 @@ class Store(private val context: Context) {
                 Log.e("evolve", "engine call failed", t)
                 say(t.message ?: "Something went wrong")
             }
-            refresh()
+            scope.launch { refresh() }
         }
     }
 
@@ -111,20 +114,38 @@ class Store(private val context: Context) {
         }
     }
 
+    /** Changes to the settings not written yet: until they are, the engine's are older than ours. */
+    private var settingsWrites = 0
+
+    /** On the main thread, like [refresh] and everything about the workout under way. */
     fun updateSettings(f: (Settings) -> Settings) {
         val before = settings
         val next = f(before)
         _library.value = _library.value.copy(settings = next)
-        act { setSettings(next) }
+        settingsWrites++
+        act {
+            try {
+                setSettings(next)
+            } finally {
+                scope.launch { settingsWrites-- }
+            }
+        }
         if (next.reminders != before.reminders) Reminders.schedule(context, next.reminders)
     }
+
+    /** The routine and the interval program being edited in Settings, kept while another tab is shown. */
+    var routineDraft: Routine? = null
+    var programDraft: TimerProgram? = null
 
     /** An activity a reminder's notification asked to start: Home starts it, then clears this. */
     val pendingStart = MutableStateFlow<WorkoutKind?>(null)
 
+    /** Shows what the engine has now. On the main thread, so nothing older can land on top of it. */
     fun refresh() {
         val before = settings.reminders
-        _library.value = engine.library()
+        val now = engine.library()
+        // Several quick taps: the first one written mustn't take back the ones after it.
+        _library.value = if (settingsWrites > 0) now.copy(settings = settings) else now
         // An import may have brought other reminders.
         if (settings.reminders != before) Reminders.schedule(context, settings.reminders)
         _session.value = engine.session()
@@ -146,6 +167,11 @@ class Store(private val context: Context) {
 
     /** Starts a workout (and its service, which keeps it going with the screen off). */
     fun start(f: Engine.() -> Session) {
+        // Starting one ends whatever was under way, unsaved.
+        if (_session.value != null) {
+            say("Finish or discard the activity under way before starting another.")
+            return
+        }
         try {
             val s = engine.f()
             _session.value = s
@@ -153,6 +179,8 @@ class Store(private val context: Context) {
             _trail.value = emptyList()
             location.value = null
             WorkoutService.start(context)
+            // Starting may have changed the settings (a meditation's length is kept for next time).
+            refresh()
         } catch (t: Throwable) {
             Log.e("evolve", "start failed", t)
             say(t.message ?: "The activity could not start")
@@ -291,7 +319,10 @@ class Store(private val context: Context) {
             }
             refresh()
             if (r != null) {
-                say("Imported ${r.workouts} activities, ${r.bodyWeights} weigh-ins, ${r.routines} routines, ${r.programs} programs, ${r.sleep} nights of sleep")
+                say(
+                    "Imported ${counted(r.workouts, "activity", "activities")}, ${counted(r.bodyWeights, "weigh-in")}, " +
+                        "${counted(r.routines, "routine")}, ${counted(r.programs, "program")}, ${counted(r.sleep, "night")} of sleep"
+                )
             }
         }
     }

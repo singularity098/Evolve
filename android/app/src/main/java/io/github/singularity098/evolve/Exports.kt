@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
 import java.io.ByteArrayOutputStream
+import java.io.IOException
 import java.util.zip.GZIPInputStream
 import java.util.zip.GZIPOutputStream
 
@@ -15,8 +16,17 @@ object Exports {
     fun write(context: Context, tree: Uri, name: String, mime: String, bytes: ByteArray): Boolean {
         val r = context.contentResolver
         val doc = DocumentsContract.createDocument(r, parent(tree), mime, name) ?: return false
-        r.openOutputStream(doc, "wt")?.use { it.write(bytes) } ?: return false
-        return true
+        try {
+            (r.openOutputStream(doc, "wt") ?: throw IOException("The file could not be written")).use { it.write(bytes) }
+            return true
+        } catch (e: Exception) {
+            // Half an export would look like a whole one.
+            try {
+                DocumentsContract.deleteDocument(r, doc)
+            } catch (_: Exception) {
+            }
+            throw e
+        }
     }
 
     /** Deletes all but the newest [keep] files whose names start with [prefix]. */

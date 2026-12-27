@@ -235,7 +235,7 @@ private fun LiftingScreen(store: Store, session: Session, onFinish: () -> Unit) 
                             PaintedIcon(EvolveIcons.Check, Modifier.padding(end = 10.dp).size(20.dp), "Done")
                             Text(e.name, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(
-                                "${e.sets.size} sets",
+                                counted(e.sets.size, "set"),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -257,8 +257,9 @@ private fun LiftingScreen(store: Store, session: Session, onFinish: () -> Unit) 
                                 )
                                 val doneSets = e.sets.count { it.done }
                                 Text(
-                                    if (finished) "Done · ${e.sets.size} sets"
-                                    else "${e.equipment.name.lowercase().replaceFirstChar { it.uppercase() }} · $doneSets of ${e.sets.size} sets · rest ${formatDuration(e.restSecs.toDouble())}",
+                                    if (finished) "Done · ${counted(e.sets.size, "set")}"
+                                    else "${e.equipment.name.lowercase().replaceFirstChar { it.uppercase() }} · $doneSets of ${counted(e.sets.size, "set")} · " +
+                                        if (e.restSecs == 0u) "no rest" else "rest ${formatDuration(e.restSecs.toDouble())}",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -1036,6 +1037,7 @@ private fun NerveBar(store: Store, session: Session, onFinish: () -> Unit) {
  * and a row of set buttons for each side. A glide with both sides done folds down to a thin
  * row, as a finished exercise does; a tap opens it again.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun NerveScreen(store: Store, session: Session, onFinish: () -> Unit) {
     val n = session.nerve ?: return
@@ -1111,7 +1113,12 @@ private fun NerveScreen(store: Store, session: Session, onFinish: () -> Unit) {
                         listOf(true to g.leftSets, false to g.rightSets).forEach { (left, sets) ->
                             Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Text(if (left) "Left" else "Right", Modifier.width(56.dp), style = MaterialTheme.typography.titleMedium)
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                // Five sets don't fit beside each other on a narrow phone.
+                                FlowRow(
+                                    Modifier.weight(1f),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
                                     for (si in 0 until g.targetSets.toInt()) {
                                         val isDone = si < sets.toInt()
                                         // A set done undoes it (and any after it); one to do marks it (and any before it) done.

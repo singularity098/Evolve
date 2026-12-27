@@ -31,6 +31,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -41,6 +42,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.singularity098.evolve.Store
+import io.github.singularity098.evolve.core.BodyWeight
 import io.github.singularity098.evolve.core.Equipment
 import io.github.singularity098.evolve.core.Exercise
 import io.github.singularity098.evolve.core.Intensity
@@ -166,20 +168,28 @@ fun RoutineEditor(store: Store, id: String, onClose: () -> Unit) {
     val lib = store.library.value
     val s = lib.settings
     val start = remember(id) { lib.routines.find { it.id == id } ?: Routine("", "", "", emptyList()) }
-    var name by remember { mutableStateOf(start.name) }
-    var notes by remember { mutableStateOf(start.notes) }
-    var exercises by remember { mutableStateOf(start.exercises) }
+    val draft = remember(id) { store.routineDraft?.takeIf { it.id == id } ?: start }
+    var name by remember { mutableStateOf(draft.name) }
+    var notes by remember { mutableStateOf(draft.notes) }
+    var exercises by remember { mutableStateOf(draft.exercises) }
+    val edited = start.copy(name = name, notes = notes, exercises = exercises)
+    SideEffect { store.routineDraft = edited }
+    val close = {
+        store.routineDraft = null
+        onClose()
+    }
+    var leaving by remember { mutableStateOf(false) }
     var adding by remember { mutableStateOf(false) }
     var weightEdit by remember { mutableStateOf<Pair<Int, Int>?>(null) }
 
     fun save() {
         val r = start.copy(name = name.trim().ifEmpty { "Routine" }, notes = notes.trim(), exercises = exercises)
         store.act { saveRoutine(r) }
-        onClose()
+        close()
     }
 
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
-        BackBar(if (id.isEmpty()) "New routine" else "Edit routine", onClose) {
+        BackBar(if (id.isEmpty()) "New routine" else "Edit routine", { if (edited == start) close() else leaving = true }) {
             TextButton(onClick = ::save) { Text("Save") }
         }
         LazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 48.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -201,7 +211,7 @@ fun RoutineEditor(store: Store, id: String, onClose: () -> Unit) {
                         }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text("Rest", Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Stepper(formatDuration(re.restSecs.toDouble()), { d ->
+                            Stepper(if (re.restSecs == 0u) "None" else formatDuration(re.restSecs.toDouble()), { d ->
                                 exercises = exercises.replaced(ei) { it.copy(restSecs = (it.restSecs.toInt() + d * 15).coerceIn(0, 900).toUInt()) }
                             }, "Rest", 64.dp)
                         }
@@ -237,6 +247,7 @@ fun RoutineEditor(store: Store, id: String, onClose: () -> Unit) {
             }
         }
     }
+    if (leaving) DiscardChanges(onDiscard = close, onClose = { leaving = false })
     if (adding) {
         ExercisePicker(store, onPick = { exId ->
             exercises = exercises + RoutineExercise(exId, List(3) { SetPlan(10u, 0.0) }, s.defaultRestSecs)
@@ -283,7 +294,7 @@ fun ProgramsPage(store: Store, onEdit: (String) -> Unit, onClose: () -> Unit) {
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     leadingContent = { PaintedIcon(EvolveIcons.Timer) },
                     headlineContent = { Text(p.name) },
-                    supportingContent = { Text("${formatDuration(programTotalSecs(p).toDouble())} · ${p.blocks.size} blocks") },
+                    supportingContent = { Text("${formatDuration(programTotalSecs(p).toDouble())} · ${counted(p.blocks.size, "block")}") },
                     trailingContent = { IconButton(onClick = { deleting = p }) { Icon(EvolveIcons.Trash, "Delete ${p.name}") } },
                 )
             }
@@ -308,20 +319,29 @@ fun ProgramEditor(store: Store, id: String, onClose: () -> Unit) {
             ),
         )
     }
-    var name by remember { mutableStateOf(start.name) }
-    var blocks by remember { mutableStateOf(start.blocks) }
+    val draft = remember(id) { store.programDraft?.takeIf { it.id == id } ?: start }
+    var name by remember { mutableStateOf(draft.name) }
+    var blocks by remember { mutableStateOf(draft.blocks) }
+    val edited = start.copy(name = name, blocks = blocks)
+    SideEffect { store.programDraft = edited }
+    val close = {
+        store.programDraft = null
+        onClose()
+    }
+    var leaving by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     val total = programTotalSecs(TimerProgram("", "", blocks))
 
     fun save() {
         val p = start.copy(name = name.trim().ifEmpty { "Intervals" }, blocks = blocks.filter { it.intervals.isNotEmpty() })
         store.act { saveProgram(p) }
-        onClose()
+        close()
     }
 
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
-        BackBar(if (id.isEmpty()) "New program" else "Edit program", onClose) {
-            TextButton(onClick = ::save) { Text("Save") }
+        BackBar(if (id.isEmpty()) "New program" else "Edit program", { if (edited == start) close() else leaving = true }) {
+            // One with nothing in it would be over as it starts.
+            TextButton(onClick = ::save, enabled = total > 0u) { Text("Save") }
         }
         LazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 48.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item { OutlinedTextField(name, { name = it }, label = { Text("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth()) }
@@ -383,6 +403,7 @@ fun ProgramEditor(store: Store, id: String, onClose: () -> Unit) {
             }
         }
     }
+    if (leaving) DiscardChanges(onDiscard = close, onClose = { leaving = false })
     editing?.let { (bi, ii) ->
         val iv = blocks.getOrNull(bi)?.intervals?.getOrNull(ii) ?: run { editing = null; return }
         var label by remember(editing) { mutableStateOf(iv.label) }
@@ -395,12 +416,12 @@ fun ProgramEditor(store: Store, id: String, onClose: () -> Unit) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedTextField(label, { label = it }, label = { Text("Name") }, singleLine = true)
                     Text("Minutes", style = MaterialTheme.typography.labelLarge)
-                    Stepper("${secs / 60}", { d -> secs = (secs + d * 60).coerceIn(0, 7200) }, "Minutes")
+                    Stepper("${secs / 60}", { d -> secs = ((secs / 60 + d).coerceIn(0, 120) * 60 + secs % 60).coerceAtMost(7200) }, "Minutes")
                     Text("Seconds", style = MaterialTheme.typography.labelLarge)
                     Stepper("%02d".format(secs % 60), { d ->
                         val m = secs / 60
                         val sec = ((secs % 60) + d * 5 + 60) % 60
-                        secs = m * 60 + sec
+                        secs = (m * 60 + sec).coerceAtMost(7200)
                     }, "Seconds")
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Intensity.entries.forEach { q -> FilterChip(intensity == q, { intensity = q }, { Text(intensityLabel(q)) }) }
@@ -420,6 +441,11 @@ fun ProgramEditor(store: Store, id: String, onClose: () -> Unit) {
     }
 }
 
+/** Asked before leaving an editor with changes in it. */
+@Composable
+private fun DiscardChanges(onDiscard: () -> Unit, onClose: () -> Unit) =
+    ConfirmDialog("Discard the changes?", "What you changed here hasn't been saved.", "Discard", onConfirm = onDiscard, onClose = onClose)
+
 // ------------------------------------------------------------- body weight
 
 @Composable
@@ -428,6 +454,7 @@ fun BodyWeightsPage(store: Store, onClose: () -> Unit) {
     val s = store.settings
     val list = remember(version) { store.engine.bodyWeights() }
     var adding by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf<BodyWeight?>(null) }
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         BackBar("Body weight", onClose) {
             IconButton(onClick = { adding = true }) { Icon(EvolveIcons.Plus, "Weigh in") }
@@ -452,7 +479,7 @@ fun BodyWeightsPage(store: Store, onClose: () -> Unit) {
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
-                            IconButton(onClick = { store.act { deleteBodyWeight(b.id) } }) { Icon(EvolveIcons.Trash, "Delete") }
+                            IconButton(onClick = { deleting = b }) { Icon(EvolveIcons.Trash, "Delete") }
                         }
                     },
                 )
@@ -460,4 +487,10 @@ fun BodyWeightsPage(store: Store, onClose: () -> Unit) {
         }
     }
     if (adding) BodyWeightDialog(store, onClose = { adding = false })
+    deleting?.let { b ->
+        ConfirmDialog(
+            "Delete this weigh-in?", "${weight(b.weightKg, s)}, ${dateYearLabel(b.atMs)}.", "Delete",
+            onConfirm = { store.act { deleteBodyWeight(b.id) } }, onClose = { deleting = null },
+        )
+    }
 }
