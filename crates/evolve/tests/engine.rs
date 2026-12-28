@@ -349,8 +349,9 @@ fn old_breath_pace_is_quickened_once() {
     std::fs::write(&path, r#"{"version":1,"settings":{"breath_pace_secs":3.0}}"#).unwrap();
     let e = Engine::new(dir.path().to_string_lossy().into()).unwrap();
     let s = e.library().settings;
-    assert_eq!(s.breath_pace_secs, 2.5);
-    assert!(s.breath_pace_revised);
+    // 2.5 s, then 5% faster.
+    assert_eq!(s.breath_pace_secs, 2.38);
+    assert!(s.breath_pace_revised && s.breath_pace_faster);
     // Chosen again after that, 3 s stays.
     e.set_settings(Settings { breath_pace_secs: 3.0, ..s }).unwrap();
     drop(e);
@@ -359,7 +360,25 @@ fn old_breath_pace_is_quickened_once() {
     // Any other pace was a choice: it's left alone.
     std::fs::write(&path, r#"{"version":1,"settings":{"breath_pace_secs":3.5}}"#).unwrap();
     let e = Engine::new(dir.path().to_string_lossy().into()).unwrap();
-    assert_eq!(e.library().settings.breath_pace_secs, 3.5);
+    assert_eq!(e.library().settings.breath_pace_secs, 3.33);
+}
+
+#[test]
+fn breath_speed_slider_keeps_its_place_in_the_breath() {
+    let (_d, e) = engine();
+    e.set_settings(Settings { breath_pace_secs: 2.0, ..e.library().settings }).unwrap();
+    e.start_breathing(BreathMode::Holds, 0).unwrap();
+    // Three and a half breaths in.
+    let before = e.breath_status(7_000).unwrap();
+    assert_eq!((before.breaths_guided, before.breath_progress), (3, 0.5));
+    e.set_breath_speed(25, 7_000).unwrap();
+    let after = e.breath_status(7_000).unwrap();
+    assert_eq!(after.guide_secs, 1.6);
+    assert_eq!((after.breaths_guided, after.breath_progress), (3, 0.5));
+    assert_eq!(e.breath_status(8_600).unwrap().breaths_guided, 4);
+    // It goes no further than 25%.
+    e.set_breath_speed(-90, 8_600).unwrap();
+    assert_eq!(e.breath_status(8_600).unwrap().guide_secs, 2.0 / 0.75);
 }
 
 #[test]

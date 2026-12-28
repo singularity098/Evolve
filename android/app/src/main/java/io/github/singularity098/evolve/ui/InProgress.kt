@@ -1,5 +1,8 @@
 package io.github.singularity098.evolve.ui
 
+import kotlin.math.roundToInt
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Slider
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
@@ -897,7 +900,7 @@ private fun BreathScreen(store: Store, session: Session, onFinish: () -> Unit) {
                 BreathPhase.BREATHING -> {
                     val p = st.breathProgress.toFloat()
                     val frame = rememberFrameNow()
-                    BreathStrata(b.phaseStartedMs, { frame.value }, { guidedFill(it - b.phaseStartedMs, b.paceSecs) }, look, Modifier.size(side))
+                    BreathStrata(session.startedAtMs, { frame.value }, { guidedFill(it - b.phaseStartedMs, st.guideSecs) }, look, Modifier.size(side))
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         val shadow = Shadow(MaterialTheme.colorScheme.background, blurRadius = with(LocalDensity.current) { 14.dp.toPx() })
                         val small = MaterialTheme.typography.headlineMedium.copy(color = Color.White, shadow = shadow)
@@ -933,6 +936,7 @@ private fun BreathScreen(store: Store, session: Session, onFinish: () -> Unit) {
             BreathPhase.HOLD -> "Breathe in" to "Hold as long as you comfortably can. Tap when you need to breathe."
             BreathPhase.RECOVERY -> "Skip" to "A full breath in, held. The next round starts by itself."
         }
+        if (st.phase == BreathPhase.BREATHING && b.paceSecs > 0) BreathSpeed(store, b.speedPercent)
         Text(hint, Modifier.padding(horizontal = 32.dp), textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Button(
             onClick = { store.live { breathAdvance(System.currentTimeMillis()) } },
@@ -956,6 +960,42 @@ private fun BreathScreen(store: Store, session: Session, onFinish: () -> Unit) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+    }
+}
+
+/** A small slider for the pacing guide's speed, around the pace in Settings; it's remembered. */
+@Composable
+private fun BreathSpeed(store: Store, percent: Int) {
+    val dim = MaterialTheme.colorScheme.onSurfaceVariant
+    val small = MaterialTheme.typography.labelSmall
+    Row(Modifier.fillMaxWidth().padding(horizontal = 32.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("Slower", style = small, color = dim)
+        Slider(
+            value = percent.toFloat(),
+            onValueChange = {
+                val to = it.roundToInt()
+                if (to != percent) store.live { setBreathSpeed(to, System.currentTimeMillis()) }
+            },
+            onValueChangeFinished = {
+                val kept = store.session.value?.breath?.speedPercent ?: return@Slider
+                store.updateSettings { it.copy(breathSpeedPercent = kept) }
+            },
+            valueRange = -25f..25f,
+            modifier = Modifier.weight(1f).padding(horizontal = 12.dp).height(32.dp),
+            colors = SliderDefaults.colors(
+                thumbColor = dim,
+                activeTrackColor = dim.copy(alpha = 0.3f),
+                inactiveTrackColor = dim.copy(alpha = 0.3f),
+            ),
+        )
+        Text("Faster", style = small, color = dim)
+        Text(
+            if (percent == 0) "" else "%+d%%".format(percent),
+            Modifier.width(36.dp),
+            textAlign = TextAlign.End,
+            style = small,
+            color = dim,
+        )
     }
 }
 

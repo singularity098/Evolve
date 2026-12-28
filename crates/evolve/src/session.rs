@@ -228,6 +228,9 @@ pub struct BreathSession {
     pub target_breaths: u32,
     pub recovery_secs: u32,
     pub pace_secs: f64,
+    /// Faster or slower than that, in percent.
+    #[serde(default)]
+    pub speed_percent: i32,
     #[serde(default)]
     pub mode: BreathMode,
     /// The paced kinds: one cycle's steps, and how many cycles. They run on
@@ -236,6 +239,20 @@ pub struct BreathSession {
     pub steps: Vec<BreathStep>,
     #[serde(default)]
     pub cycles: u32,
+}
+
+/// How far the speed slider goes, either way.
+pub const BREATH_SPEED_MOST: i32 = 25;
+
+fn clamp_breath_speed(percent: i32) -> i32 {
+    percent.clamp(-BREATH_SPEED_MOST, BREATH_SPEED_MOST)
+}
+
+impl BreathSession {
+    /// Seconds per breath as guided: the pace, at the slider's speed.
+    pub fn guide_secs(&self) -> f64 {
+        self.pace_secs / (1.0 + f64::from(self.speed_percent) / 100.0)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, uniffi::Record)]
@@ -340,6 +357,7 @@ impl Session {
             target_breaths: settings.breath_count.max(1),
             recovery_secs: settings.breath_recovery_secs,
             pace_secs: settings.breath_pace_secs,
+            speed_percent: clamp_breath_speed(settings.breath_speed_percent),
             mode,
             steps: mode.steps(settings),
             cycles: mode.cycles(settings),
@@ -706,6 +724,18 @@ impl Session {
 
     // ------------------------------------------------------------ breath
 
+    /// The speed slider. While breathing, the guide carries on from the same
+    /// point of the same breath rather than jumping.
+    pub fn set_breath_speed(&mut self, percent: i32, now_ms: i64) {
+        let Some(b) = self.breath.as_mut() else { return };
+        let before = b.guide_secs();
+        b.speed_percent = clamp_breath_speed(percent);
+        if b.phase == BreathPhase::Breathing && before > 0.0 {
+            let el = (now_ms - b.phase_started_ms).max(0) as f64;
+            b.phase_started_ms = now_ms - (el * b.guide_secs() / before).round() as i64;
+        }
+    }
+
     /// The button: done breathing → hold; can't hold any longer → recovery
     /// breath; recovery over → the next round. Breath holds only: the paced
     /// kinds go by the clock.
@@ -854,6 +884,8 @@ pub fn timer_status(t: &TimerSession, elapsed_ms: i64) -> TimerStatus {
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct BreathStatus {
+    /// Seconds per breath as guided now; 0 without the guide.
+    pub guide_secs: f64,
     pub phase: BreathPhase,
     pub round: u32,
     pub phase_elapsed_ms: i64,
@@ -868,13 +900,14 @@ pub struct BreathStatus {
 
 pub fn breath_status(b: &BreathSession, now_ms: i64) -> BreathStatus {
     let el = (now_ms - b.phase_started_ms).max(0);
-    let pace_ms = (b.pace_secs * 1000.0) as i64;
+    let pace_ms = (b.guide_secs() * 1000.0) as i64;
     let (guided, progress) = if b.phase == BreathPhase::Breathing && pace_ms > 0 {
         (((el / pace_ms) as u32).min(b.target_breaths), (el % pace_ms) as f64 / pace_ms as f64)
     } else {
         (0, 0.0)
     };
     BreathStatus {
+        guide_secs: b.guide_secs(),
         phase: b.phase,
         round: b.round,
         phase_elapsed_ms: el,

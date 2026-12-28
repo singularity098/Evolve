@@ -234,7 +234,7 @@ fun HomeScreen(store: Store, host: Host, sleepOpen: Boolean, onSleepOpen: (Boole
         }
         session?.let { live ->
             item(span = { GridItemSpan(2) }) {
-                Panel(Modifier.fillMaxWidth(), onClick = { store.say("Swipe or tap In progress below") }) {
+                Panel(Modifier.fillMaxWidth(), onClick = { store.say("Swipe or tap Active below") }) {
                     Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                         IconBadge(kindIcon(live.kind))
                         Column(Modifier.padding(start = 12.dp).weight(1f)) {
@@ -326,7 +326,7 @@ fun HomeScreen(store: Store, host: Host, sleepOpen: Boolean, onSleepOpen: (Boole
             onDismissRequest = { busy = false },
             icon = { PaintedIcon(EvolveIcons.Pulse) },
             title = { Text("An activity is under way") },
-            text = { Text("Finish or discard it on the In progress tab before starting another.") },
+            text = { Text("Finish or discard it on the Active tab before starting another.") },
             confirmButton = { TextButton(onClick = { busy = false }) { Text("OK") } },
         )
     }

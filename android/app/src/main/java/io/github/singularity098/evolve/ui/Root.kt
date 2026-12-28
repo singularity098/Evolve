@@ -54,7 +54,7 @@ import kotlinx.coroutines.launch
 
 enum class Tab(val label: String, val icon: ImageVector) {
     Home("Home", EvolveIcons.Home),
-    Workout("In progress", EvolveIcons.Pulse),
+    Workout("Active", EvolveIcons.Pulse),
     History("History", EvolveIcons.History),
     Graphs("Graphs", EvolveIcons.Chart),
     Calendar("Calendar", EvolveIcons.Calendar),
@@ -84,11 +84,11 @@ fun EvolveRoot(store: Store, host: Host) {
         val session by store.session.collectAsStateWithLifecycle()
         val hasSession = session != null
         val drawingRoute by store.drawingRoute.collectAsStateWithLifecycle()
-        // The In progress tab is there only while a workout is under way.
+        // The Active tab is there only while a workout is under way.
         val pages = if (hasSession) Tab.entries.toList() else Tab.entries.filter { it != Tab.Workout }
         val pagesNow by rememberUpdatedState(pages)
         // The pager reads pagesNow, not pages: its count and its keys can be asked for in
-        // different frames, and a captured list goes stale when the In progress tab comes or goes.
+        // different frames, and a captured list goes stale when the Active tab comes or goes.
         val pager = rememberPagerState { pagesNow.size }
         var tab by rememberSaveable { mutableStateOf(if (hasSession) Tab.Workout else Tab.Home) }
         var openWorkout by rememberSaveable { mutableStateOf<String?>(null) }
@@ -100,7 +100,7 @@ fun EvolveRoot(store: Store, host: Host) {
 
         LaunchedEffect(hasSession) {
             if (hasSession) {
-                // A workout just started (or was under way): straight to In progress.
+                // A workout just started (or was under way): straight to Active.
                 tab = Tab.Workout
                 pager.scrollToPage(pages.indexOf(Tab.Workout))
             } else if (tab == Tab.Workout) {

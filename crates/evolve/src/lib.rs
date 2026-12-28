@@ -1287,6 +1287,11 @@ impl Engine {
         self.change(|s| s.breath_advance(now_ms))
     }
 
+    /// Guides breath holds this much faster (or slower) from here on.
+    pub fn set_breath_speed(&self, percent: i32, now_ms: i64) -> Result<Session> {
+        self.change(|s| s.set_breath_speed(percent, now_ms))
+    }
+
     pub fn breath_status(&self, now_ms: i64) -> Option<BreathStatus> {
         let g = self.lock();
         g.session.as_ref()?.breath.as_ref().map(|b| session::breath_status(b, now_ms))

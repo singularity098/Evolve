@@ -43,7 +43,7 @@ on a GPS activity's map, which takes the drag for itself):
   Last night's sleep and today's steps have cards side by side near the top, once your
   watch is connected (see [Sleep](#sleep) and
   [Heart rate and steps](#heart-rate-and-steps)).
-* **In progress**: the activity under way (greyed out when there isn't one).
+* **Active**: the activity under way (greyed out when there isn't one).
 * **History**: every activity, newest first, filtered by kind or searched by
   name and notes. Tap one for everything about it: the map of a hike (pan
   and zoom it), steps a minute, every set of a lift, each breath hold, and your heart rate if a watch recorded it. Rename, add notes, delete, or save a
@@ -185,8 +185,9 @@ on a GPS activity's map, which takes the drag for itself):
   stopwatch runs;
   tap when you must breathe, take a full recovery breath and hold it for 10
   seconds; then the next round begins. The counts are settings (the pace in
-  tenths of a second, 2.5 s a breath by default), and the Graphs tab tracks
-  your longest hold.
+  hundredths of a second, 2.38 s a breath by default, with a slider on the
+  screen for up to 25% faster or slower), and the Graphs tab tracks your
+  longest hold.
 * **Nerve gliding.** Gentle nerve flossing: the median, ulnar, radial and
   sciatic glides, each a *slider* (the nerve is drawn one way at one end as
   it's given slack at the other, so it slides without being stretched). The

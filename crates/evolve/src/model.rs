@@ -192,6 +192,13 @@ pub struct Settings {
     /// becomes 2.5 s, once.
     #[serde(default)]
     pub breath_pace_revised: bool,
+    /// The pace has been made 5% faster (2.5 s → 2.38 s). Missing from older
+    /// files (so false): their pace is quickened by that much, once.
+    #[serde(default)]
+    pub breath_pace_faster: bool,
+    /// How much faster (or, below 0, slower) than the pace to guide breath
+    /// holds, in percent: the slider on the activity's screen.
+    pub breath_speed_percent: i32,
     /// Equal breathing: seconds in and out, and cycles.
     pub breath_equal_secs: u32,
     pub breath_equal_cycles: u32,
@@ -317,8 +324,10 @@ impl Default for Settings {
             map_cache_miles: 10.0,
             breath_count: 40,
             breath_recovery_secs: 10,
-            breath_pace_secs: 2.5,
+            breath_pace_secs: 2.38,
             breath_pace_revised: true,
+            breath_pace_faster: true,
+            breath_speed_percent: 0,
             breath_equal_secs: 4,
             breath_equal_cycles: 7,
             breath_box_secs: 4,
@@ -711,6 +720,10 @@ impl Database {
                 s.breath_pace_secs = 2.5;
             }
             s.breath_pace_revised = true;
+        }
+        if !s.breath_pace_faster {
+            s.breath_pace_secs = (s.breath_pace_secs / 1.05 * 100.0).round() / 100.0;
+            s.breath_pace_faster = true;
         }
     }
 }

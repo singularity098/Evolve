@@ -99,7 +99,7 @@ fun StartSheet(store: Store, kind: WorkoutKind, onManual: () -> Unit, onClose: (
     val scope = rememberCoroutineScope()
     var starting by remember { mutableStateOf(false) }
     // The sheet slides away first; only once it's gone does the workout start (and the app
-    // turn to the In progress tab), so the sheet's window isn't torn down mid-change.
+    // turn to the Active tab), so the sheet's window isn't torn down mid-change.
     fun go(f: io.github.singularity098.evolve.core.Engine.() -> Session) {
         if (starting) return
         starting = true

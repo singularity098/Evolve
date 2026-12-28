@@ -150,9 +150,9 @@ private fun MainSettings(store: Store, host: Host, open: (SettingsPage) -> Unit)
             }
         }
         item {
-            StepRow("Pacing guide", if (s.breathPaceSecs <= 0) "Off" else "${formatNumber(s.breathPaceSecs, 1u)} s", "Seconds per breath for the filling vessel") { d ->
-                // Tenths of a second, so the pace can match your own breathing closely.
-                store.updateSettings { it.copy(breathPaceSecs = (Math.round((it.breathPaceSecs + d * 0.1) * 10) / 10.0).coerceIn(0.0, 10.0)) }
+            StepRow("Pacing guide", if (s.breathPaceSecs <= 0) "Off" else "${formatNumber(s.breathPaceSecs, 2u)} s", "Seconds per breath for the filling vessel") { d ->
+                // A tenth of a second a step, so the pace can match your own breathing closely.
+                store.updateSettings { it.copy(breathPaceSecs = (Math.round((it.breathPaceSecs + d * 0.1) * 100) / 100.0).coerceIn(0.0, 10.0)) }
             }
         }
 
