@@ -486,6 +486,21 @@ pub struct TimerLog {
     pub program_name: String,
     pub intervals_done: u32,
     pub intervals_total: u32,
+    /// A program's intervals as they were played, by the clock. Empty for
+    /// the other modes, and for those saved before this was kept.
+    #[serde(default)]
+    pub intervals: Vec<IntervalLog>,
+}
+
+/// One interval of a program that was played (as far as it got), pauses in it included.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, uniffi::Record)]
+pub struct IntervalLog {
+    pub label: String,
+    pub intensity: Intensity,
+    pub rep: u32,
+    pub reps: u32,
+    pub from_ms: i64,
+    pub to_ms: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, uniffi::Record)]
@@ -493,6 +508,9 @@ pub struct BreathRound {
     pub breaths: u32,
     pub hold_secs: f64,
     pub recovery_secs: u32,
+    /// When the hold began. Missing from those saved before this was kept.
+    #[serde(default)]
+    pub hold_at_ms: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, uniffi::Record)]
@@ -588,6 +606,11 @@ pub struct GlideLog {
     pub target_sets: u32,
     pub left_sets: u32,
     pub right_sets: u32,
+    /// When each set was marked done. Missing from those saved before this was kept.
+    #[serde(default)]
+    pub left_at_ms: Vec<i64>,
+    #[serde(default)]
+    pub right_at_ms: Vec<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, uniffi::Record)]

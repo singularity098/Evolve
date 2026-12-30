@@ -88,6 +88,8 @@ android {
     sourceSets {
         // The engine's Kotlin bindings, generated from the Rust library.
         main.java.srcDirs += "build/generated/uniffi"
+        // What it and the watch's app say to each other.
+        main.java.srcDirs += "../shared"
     }
 
     // Evolve-<version>-android-arm64.apk (and ...-arm64-debug.apk) instead of app-release.apk:
@@ -121,6 +123,9 @@ dependencies {
     implementation "org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0"
     // Sleep, from the watch's app. 1.1.0-rc01 and later need platform 36 and a newer Gradle plugin.
     implementation "androidx.health.connect:connect-client:1.1.0-beta01"
+    // The link to Evolve's app on a watch (android/wear).
+    implementation "com.google.android.gms:play-services-wearable:19.0.0"
+    implementation "org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.9.0"
     // UniFFI's Kotlin bindings call the Rust library through JNA.
     implementation "net.java.dev.jna:jna:5.15.0@aar"
     // Maps for GPS workouts: MapLibre with OpenFreeMap's free vector tiles.

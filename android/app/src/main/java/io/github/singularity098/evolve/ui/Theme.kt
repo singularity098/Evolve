@@ -11,6 +11,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.colorspace.ColorSpaces
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
@@ -19,6 +20,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import io.github.singularity098.evolve.R
 import io.github.singularity098.evolve.core.Contrast
+import io.github.singularity098.evolve.core.Intensity
+import kotlin.math.PI
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.hypot
+import kotlin.math.sin
 
 /**
  * Evolve's looks, Chippy's own (Chippy's ui/Theme.kt) and Lotus, the icon's:
@@ -35,7 +42,42 @@ data class Look(
     val text: Color,
     val textDim: Color,
     val scanlines: Boolean = false,
+    /** An easy interval's colour; the harder ones go from it to red (see [intensity]). */
+    val calm: Color = paintB,
 ) {
+    /**
+     * How hard an interval is, as a colour that belongs with the theme: the calm one for easy (and
+     * a greyed one for rest), red for all out, and between them the way round the hues from one to
+     * the other, so they stay bright instead of turning brown.
+     */
+    fun intensity(i: Intensity): Color = when (i) {
+        Intensity.REST -> intensities[0]
+        Intensity.EASY -> intensities[1]
+        Intensity.MODERATE -> intensities[2]
+        Intensity.HARD -> intensities[3]
+        Intensity.MAX -> intensities[4]
+    }
+
+    private val intensities: List<Color> by lazy {
+        // Oklab: x is the lightness, y and z the colour.
+        val from = calm.convert(ColorSpaces.Oklab)
+        val to = AllOut.convert(ColorSpaces.Oklab)
+        val strong = hypot(from.green, from.blue)
+        val end = atan2(to.blue, to.green)
+        // A grey has no hue: it only reddens. From the teals on it's the way through violet.
+        val start = if (strong < 0.03f) end else atan2(from.blue, from.green)
+        val turn = 2 * PI.toFloat()
+        val ahead = ((end - start) % turn + turn) % turn
+        val way = if (ahead < 195f / 360f * turn) ahead else ahead - turn
+        fun at(t: Float): Color {
+            val hue = start + way * t
+            val c = strong + (hypot(to.green, to.blue) - strong) * t
+            return Color(from.red + (to.red - from.red) * t, c * cos(hue), c * sin(hue), 1f, ColorSpaces.Oklab).convert(ColorSpaces.Srgb)
+        }
+        val rest = Color(0.66f, from.green * 0.25f, from.blue * 0.25f, 1f, ColorSpaces.Oklab).convert(ColorSpaces.Srgb)
+        listOf(rest, calm, at(0.4f), at(0.72f), AllOut)
+    }
+
     /** The highlight paint, spread across each highlighted thing. */
     fun paint(start: Offset = Offset.Zero, end: Offset = Offset.Infinite): Brush =
         Brush.linearGradient(0f to paintA, 0.55f to paintB, 1f to paintC, start = start, end = end)
@@ -47,19 +89,22 @@ data class Look(
         get() = Brush.horizontalGradient(0f to paintA, 0.55f to paintB, 1f to paintC)
 }
 
+/** An all-out interval, whatever the theme. */
+private val AllOut = Color(0xFFFF5468)
+
 val Looks = listOf(
     Look("Lotus", Color(0xFFB0D8FF), Color(0xFF5D9CF2), Color(0xFF3A66D4), Color(0xFFB0D8FF), Color(0xFFDCE8F7), Color(0xFF8091A8)),
-    Look("Iris", Color(0xFF7278FE), Color(0xFFC688D6), Color(0xFFA85EEA), Color(0xFFFFFFFF), Color(0xFFE6E6EA), Color(0xFF8A8A94)),
-    Look("Ember", Color(0xFFFFB36B), Color(0xFFFF6A3D), Color(0xFFE0336F), Color(0xFFFFB36B), Color(0xFFF0E2D8), Color(0xFF9C8A80)),
+    Look("Iris", Color(0xFF7278FE), Color(0xFFC688D6), Color(0xFFA85EEA), Color(0xFFFFFFFF), Color(0xFFE6E6EA), Color(0xFF8A8A94), calm = Color(0xFF7278FE)),
+    Look("Ember", Color(0xFFFFB36B), Color(0xFFFF6A3D), Color(0xFFE0336F), Color(0xFFFFB36B), Color(0xFFF0E2D8), Color(0xFF9C8A80), calm = Color(0xFFFFD3A6)),
     Look("Abyss", Color(0xFF7FF5E0), Color(0xFF2EC8E8), Color(0xFF3A7BFF), Color(0xFF7FF5E0), Color(0xFFD8EAF0), Color(0xFF7F99A5)),
     Look("Phosphor", Color(0xFFB8FFC8), Color(0xFF4DFF88), Color(0xFF22D36A), Color(0xFFB8FFC8), Color(0xFF9CF0B0), Color(0xFF5F9C6C), scanlines = true),
-    Look("Synthwave", Color(0xFFFF4FD8), Color(0xFFB65CFF), Color(0xFF29E0FF), Color(0xFFFF4FD8), Color(0xFFECE2FA), Color(0xFF9486AB)),
-    Look("Gold Leaf", Color(0xFFF6E2B3), Color(0xFFD4AF6A), Color(0xFFA77C3C), Color(0xFFF6E2B3), Color(0xFFECE4D4), Color(0xFF948A76)),
+    Look("Synthwave", Color(0xFFFF4FD8), Color(0xFFB65CFF), Color(0xFF29E0FF), Color(0xFFFF4FD8), Color(0xFFECE2FA), Color(0xFF9486AB), calm = Color(0xFF29E0FF)),
+    Look("Gold Leaf", Color(0xFFF6E2B3), Color(0xFFD4AF6A), Color(0xFFA77C3C), Color(0xFFF6E2B3), Color(0xFFECE4D4), Color(0xFF948A76), calm = Color(0xFFF6E2B3)),
     Look("Aurora", Color(0xFF8DFFC3), Color(0xFF2FD6C3), Color(0xFF9A6BFF), Color(0xFF8DFFC3), Color(0xFFDCEFE8), Color(0xFF82988F)),
-    Look("Blood Moon", Color(0xFFFF9AA4), Color(0xFFE0263F), Color(0xFFAF3254), Color(0xFFFF9AA4), Color(0xFFEEDCDE), Color(0xFF9B8285)),
-    Look("Glacier", Color(0xFFFFFFFF), Color(0xFFCFE6FF), Color(0xFF8FBAF0), Color(0xFFCFE6FF), Color(0xFFE6EEF7), Color(0xFF8796A8)),
+    Look("Blood Moon", Color(0xFFFF9AA4), Color(0xFFE0263F), Color(0xFFAF3254), Color(0xFFFF9AA4), Color(0xFFEEDCDE), Color(0xFF9B8285), calm = Color(0xFFF4D0D4)),
+    Look("Glacier", Color(0xFFFFFFFF), Color(0xFFCFE6FF), Color(0xFF8FBAF0), Color(0xFFCFE6FF), Color(0xFFE6EEF7), Color(0xFF8796A8), calm = Color(0xFF8FBAF0)),
     Look("Graphite", Color(0xFFFFFFFF), Color(0xFFD0D0D0), Color(0xFF8E8E8E), Color(0xFFFFFFFF), Color(0xFFE8E8E8), Color(0xFF8E8E8E)),
-    Look("Oxide", Color(0xFFF0A46C), Color(0xFFC8693C), Color(0xFF4FC2A6), Color(0xFFF0A46C), Color(0xFFEEE2D8), Color(0xFF978A80)),
+    Look("Oxide", Color(0xFFF0A46C), Color(0xFFC8693C), Color(0xFF4FC2A6), Color(0xFFF0A46C), Color(0xFFEEE2D8), Color(0xFF978A80), calm = Color(0xFF4FC2A6)),
 )
 
 fun lookNamed(name: String?): Look = Looks.firstOrNull { it.name == name } ?: Looks[0]

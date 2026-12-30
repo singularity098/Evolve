@@ -19,6 +19,9 @@ No GitHub account needed:
 - [Latest release](https://github.com/singularity098/evolve/releases/latest)
 - [Development build](https://github.com/singularity098/evolve/releases/tag/dev): the newest code, less tested
 
+Each has two APKs: the one for the phone, and a small one for a Wear OS watch (`-wear.apk`,
+[optional](#evolve-on-a-watch)).
+
 Once a day Evolve looks whether there's a newer build and shows a notice that opens its release
 page; turn that off or pick development builds in Settings → Updates. It never downloads or installs
 anything, and sends nothing about you.
@@ -121,10 +124,8 @@ on a GPS activity's map, which takes the drag for itself):
   behind you so the way back is easy to find, with distance, pace or
   speed, and climb. The pace or speed is how fast you're going now (the GPS's
   own reading, so it keeps up with a plane taking off or landing), not the
-  average, which the history shows. Where you are is drawn as the activity: a
-  walker, runner or hiker who walks or runs while you move, or a rider who
-  pedals, facing the way you're going; and for trips a plane, car or boat seen from above,
-  turned to the heading. A long trail (a four-hour flight) is thinned to what
+  average, which the history shows. Where you are is an arrow, turned the
+  way you're going. A long trail (a four-hour flight) is thinned to what
   can be seen as it's drawn, so the map keeps up. Pause and resume (the trail breaks while paused). Going
   far too fast for the activity for a while (driving home from the trail
   without ending the hike: over ~12 mph for a walk or hike, ~20 mph for a
@@ -165,9 +166,9 @@ on a GPS activity's map, which takes the drag for itself):
   program: blocks of timed intervals, each block repeated as many times as
   you like. For example: get ready 10 s, warm-up 5 min, then 5 × (all out
   20 s, recover 2 min), then cool-down 5 min. Each interval change sounds
-  (high for hard work, low for rest) with ticks for the last three seconds.
+  (high for hard work, low for rest) with an evenly timed tick for each of the last three seconds.
   The ring is the whole program: each interval round it to scale in its
-  intensity's colour, thicker the harder it is, the current one swollen and
+  intensity's colour (from the theme's own calm one, blue in Lotus, to red), thicker the harder it is, the current one swollen and
   filling smoothly at the screen's frame rate. The next three intervals are
   listed below.
 * **Meditation.** A quiet countdown, a fine ring round a lotus that slowly
@@ -193,7 +194,9 @@ on a GPS activity's map, which takes the drag for itself):
   it's given slack at the other, so it slides without being stretched). The
   ulnar one's arm movement, speed and limits are from an NHS leaflet. Each
   glide has a moving figure showing it (a body of glass with the nerve lit
-  inside, sliding as it does), where to start and what to do, and set
+  inside, sliding as it does), and under it the hand or foot from close by: how
+  it's held and turns, where the nerve's branches run, and, lit, the fingers and
+  the side it serves; then where to start and what to do, and set
   buttons for the left and right sides: two sets of eight slow reps a side
   to begin with. The glides, sets and reps are settings.
 
@@ -251,13 +254,74 @@ set; meditation, breathing and nerve gliding how far your heart settled from
 the first third to the last; the rest the time in each zone, once your highest
 heart rate is set in Settings (the zones are tenths of it, from half up).
 
-It isn't live. The watch passes its readings to its own app, that app to
+Under the chart are marks for what you were doing: a dot for each set done, a
+bar for each interval (in its intensity's colour) or breath hold. Tap the chart
+to see which. (Bike rides from before the marks were kept have them if the
+program still has as many intervals and the ride wasn't paused.)
+
+Health Connect's isn't live. The watch passes its readings to its own app, that app to
 Health Connect, and Evolve reads them when it's opened, for three days after
 an activity (or with **Check** on the activity). How many there are is up to
-the watch: every activity says. Watches usually take more while recording an
-activity of their own, so starting one on the watch as well can fill it in.
-Without the older-data permission, only activities from the last 30 days are
-looked up.
+the watch: every activity says. Without the older-data permission, only
+activities from the last 30 days are looked up. For a reading about every
+second, as it happens, there's Evolve's own app for the watch:
+
+### Evolve on a watch
+
+A small app (under half a megabyte) for a Wear OS 3 or later watch. It has nothing to start: when
+an activity begins on the phone, the phone wakes it, and it measures the heart
+rate until the activity ends, screen off and all, sending it over every two
+seconds. It's shown beside the time and in the notification, and kept with the
+activity. Out of the phone's reach the watch keeps what it measures (for up to
+three hours) and passes it on when it's back. Measuring all the time takes more
+of the watch's battery, only during activities; car, plane and boat rides don't
+ask for it. *Settings → Sleep and heart rate* says whether the phone has found it.
+
+It's written for the OnePlus Watch 2 but hasn't been tried on one yet. The two
+talk through Google Play services, and only if both APKs come from the same
+place (they must have the same signature).
+
+To put it on the watch, with `adb` on a computer on the same Wi-Fi:
+
+1. On the watch, *Settings → About* (or *About watch*): tap the build number
+   seven times. Then in *Developer options* turn on *ADB debugging* and
+   *Wireless debugging*, and choose *Pair new device*.
+2. Pair (the address and code are on that screen), then connect (the address
+   on the screen before it, whose port is different):
+
+   ```bash
+   adb pair WATCH_IP:PAIRING_PORT
+   ```
+
+   ```bash
+   adb connect WATCH_IP:PORT
+   ```
+3. Install it (`-s WATCH_IP:PORT` keeps it off a phone that's plugged in too):
+
+   ```bash
+   adb -s WATCH_IP:PORT install -r Evolve-VERSION-wear.apk
+   ```
+4. Let it use the heart rate, also in the background, and keep the battery
+   saver off it:
+
+   ```bash
+   adb -s WATCH_IP:PORT shell pm grant io.github.singularity098.evolve android.permission.BODY_SENSORS
+   ```
+
+   ```bash
+   adb -s WATCH_IP:PORT shell pm grant io.github.singularity098.evolve android.permission.BODY_SENSORS_BACKGROUND
+   ```
+
+   ```bash
+   adb -s WATCH_IP:PORT shell dumpsys deviceidle whitelist +io.github.singularity098.evolve
+   ```
+5. Open it once: Android doesn't wake an app that never has been.
+
+   ```bash
+   adb -s WATCH_IP:PORT shell am start -n io.github.singularity098.evolve/.wear.MainActivity
+   ```
+
+It says *Ready*. Turn wireless debugging off again: it uses battery.
 
 Daily steps are Health Connect's count for each whole day, from the watch and
 whatever else writes them there, each step counted once. (An activity's own
@@ -305,7 +369,8 @@ it; older plain `.json` exports still import.
 The engine (`crates/evolve`) keeps the data, runs the activities' logic
 (sets and rests, GPS distance with jitter filtering, interval timing,
 breath rounds), computes the graphs and does import and export. UniFFI
-generates its Kotlin bindings; the Compose app is in `android/`.
+generates its Kotlin bindings; the Compose app is in `android/app`, the
+watch's in `android/wear`, and what the two say to each other in `android/shared`.
 
 ```bash
 cargo test
@@ -317,10 +382,11 @@ ANDROID_HOME=~/Android/Sdk ANDROID_NDK_HOME=~/Android/Sdk/ndk/27.2.12479018 andr
 
 It needs the SDK's platform and build-tools 35, the NDK, the Rust target
 `aarch64-linux-android`, `cargo install cargo-ndk`, Java 17 and Gradle 8.
-The APK lands in `android/app/build/outputs/apk/<type>/`. Every push
-to GitHub runs the engine's tests and builds the APK
-(`Evolve-<version>-android-arm64.apk`): download it from the run's
-*Artifacts* on the Actions tab. A `v*` tag also attaches it to a GitHub
+The APKs land in `android/app/build/outputs/apk/<type>/` and
+`android/wear/build/outputs/apk/<type>/`. Every push
+to GitHub runs the engine's tests and builds the APKs
+(`Evolve-<version>-android-arm64.apk` and `Evolve-<version>-wear.apk`): download them from the run's
+*Artifacts* on the Actions tab. A `v*` tag also attaches them to a GitHub
 release. CI signs every build with the release key kept in the repository's
 secrets, so each one installs over the last. (Builds made before 23 December
 2026 used another key: export your data, uninstall, and install anew once.)

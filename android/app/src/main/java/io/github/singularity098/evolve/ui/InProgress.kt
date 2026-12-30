@@ -140,8 +140,11 @@ private fun WorkoutBar(store: Store, session: Session, now: Long, onFinish: () -
         Column(Modifier.padding(start = 12.dp).weight(1f)) {
             val paced = session.breath?.mode?.takeIf { it != BreathMode.HOLDS }
             Text(paced?.let { breathModeLabel(it) } ?: kindLabel(session.kind), style = MaterialTheme.typography.titleMedium)
+            // The heart rate, while a watch is sending it; looked at again each second or so, as it may stop.
+            val beat by store.watch.last.collectAsStateWithLifecycle()
+            val bpm = remember(beat, now / 1000) { store.watch.bpm() }
             Text(
-                (if (paused) "Paused · " else "") + stopwatch(elapsedMs(session, now)),
+                (if (paused) "Paused · " else "") + stopwatch(elapsedMs(session, now)) + (bpm?.let { " · $it bpm" } ?: ""),
                 style = MaterialTheme.typography.bodyMedium,
                 color = if (paused) LocalLook.current.accent else MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -600,8 +603,6 @@ private fun GpsScreen(store: Store, session: Session, onFinish: () -> Unit) {
             onUserMoved = { follow = false },
             style = mapStyle,
             stopped = stopped,
-            marker = Marker.of(session.kind),
-            moving = !paused && g?.speedAtMs?.let { now - it <= 10_000 } == true && (g.speedMps) >= 0.5,
         )
         Column(
             Modifier
@@ -732,7 +733,7 @@ private fun TimerScreen(store: Store, session: Session, onFinish: () -> Unit) {
         WorkoutBar(store, session, now, onFinish)
         BoxWithConstraints(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
             val side = minOf(maxWidth, maxHeight) * 0.85f
-            val color = if (t.mode == TimerMode.PROGRAM) intensityColor(st.intensity) else null
+            val color = if (t.mode == TimerMode.PROGRAM) LocalLook.current.intensity(st.intensity) else null
             val left = {
                 when {
                     t.mode == TimerMode.STOPWATCH -> 1f
@@ -831,7 +832,7 @@ private fun UpNext(next: List<FlatStep>) {
                     Modifier
                         .size(width = 4.dp, height = 36.dp)
                         .clip(RoundedCornerShape(2.dp))
-                        .background(intensityColor(step.intensity)),
+                        .background(LocalLook.current.intensity(step.intensity)),
                 )
                 Column(Modifier.weight(1f).padding(start = 12.dp)) {
                     Text(step.label, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -1138,7 +1139,11 @@ private fun NerveScreen(store: Store, session: Session, onFinish: () -> Unit) {
                             Text(it.area, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         GlideFigure(g.glide, look, glass, Modifier.fillMaxWidth().padding(vertical = 8.dp).height(190.dp))
+                        // The hand or foot again, from close by.
+                        GlideFigure(g.glide, look, glass, Modifier.fillMaxWidth().padding(bottom = 8.dp).height(200.dp), close = true)
                         about?.let {
+                            Text(it.serves, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(it.hold, Modifier.padding(top = 4.dp, bottom = 12.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Text(it.start, style = MaterialTheme.typography.bodyMedium)
                             it.moves.forEachIndexed { i, m ->
                                 Row(Modifier.padding(top = 4.dp)) {
@@ -1164,7 +1169,7 @@ private fun NerveScreen(store: Store, session: Session, onFinish: () -> Unit) {
                                         // A set done undoes it (and any after it); one to do marks it (and any before it) done.
                                         SetButton(
                                             g.reps, done = isDone, next = si == sets.toInt(), size = 48.dp,
-                                            onClick = { store.live { setGlideSets(gi.toUInt(), left, if (isDone) si.toUInt() else (si + 1).toUInt()) } },
+                                            onClick = { store.live { setGlideSets(gi.toUInt(), left, if (isDone) si.toUInt() else (si + 1).toUInt(), System.currentTimeMillis()) } },
                                         )
                                     }
                                 }

@@ -7,6 +7,7 @@ import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioTrack
 import android.os.Build
+import android.os.SystemClock
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
@@ -41,6 +42,16 @@ class Tones(private val context: Context) {
         }
         return out
     }
+
+    private fun tickSound() = render(0.12, 0.1, 0.003, 0.6, listOf(880.0 to 1.0))
+
+    private fun goSound(hard: Boolean) =
+        render(0.45, 0.3, 0.004, 0.75, listOf((if (hard) 1320.0 else 660.0) to 1.0, (if (hard) 2640.0 else 1320.0) to 0.2))
+
+    private fun doneSound() =
+        render(0.2, 0.3, 0.004, 0.7, listOf(660.0 to 1.0)) +
+            render(0.2, 0.3, 0.004, 0.7, listOf(880.0 to 1.0)) +
+            render(0.6, 0.4, 0.004, 0.7, listOf(1320.0 to 1.0))
 
     private val attributes = AudioAttributes.Builder()
         .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
@@ -79,7 +90,10 @@ class Tones(private val context: Context) {
     }
 
     /** No more sounds after this: the ones already asked for are heard out, then the thread ends. */
-    fun close() = player.shutdown()
+    fun close() {
+        stopCountIn()
+        player.shutdown()
+    }
 
     private fun play(samples: ShortArray) {
         if (player.isShutdown) return
@@ -91,34 +105,128 @@ class Tones(private val context: Context) {
                     // A moment for the other app to fade down or stop before the cue starts.
                     if (focus != null) Thread.sleep(if (otherAudio == OtherAudio.PAUSE) 250 else 120)
                 }
-                val track = AudioTrack.Builder()
-                    .setAudioAttributes(attributes)
-                    .setAudioFormat(
-                        AudioFormat.Builder()
-                            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                            .setSampleRate(rate)
-                            .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
-                            .build()
-                    )
-                    .setTransferMode(AudioTrack.MODE_STATIC)
-                    .setBufferSizeInBytes(samples.size * 2)
-                    .build()
-                track.write(samples, 0, samples.size)
+                val track = trackOf(samples)
                 track.play()
                 Thread.sleep(samples.size * 1000L / rate + 50)
                 track.release()
             } catch (_: Exception) {
             } finally {
-                release = if (focus == null) null else try {
-                    player.schedule({ giveFocus() }, 1500, TimeUnit.MILLISECONDS)
-                } catch (_: RejectedExecutionException) {
-                    // Closed meanwhile: nothing can be put off any more.
-                    giveFocus()
-                    null
-                }
+                giveFocusIn(1500)
             }
         }
     }
+
+    private fun trackOf(samples: ShortArray): AudioTrack {
+        val track = AudioTrack.Builder()
+            .setAudioAttributes(attributes)
+            .setAudioFormat(
+                AudioFormat.Builder()
+                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                    .setSampleRate(rate)
+                    .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                    .build()
+            )
+            .setTransferMode(AudioTrack.MODE_STATIC)
+            .setBufferSizeInBytes(samples.size * 2)
+            .build()
+        track.write(samples, 0, samples.size)
+        return track
+    }
+
+    private fun giveFocusIn(ms: Long) {
+        release?.cancel(false)
+        release = if (focus == null) null else try {
+            player.schedule({ giveFocus() }, ms, TimeUnit.MILLISECONDS)
+        } catch (_: RejectedExecutionException) {
+            // Closed meanwhile: nothing can be put off any more.
+            giveFocus()
+            null
+        }
+    }
+
+    // ----------------------------------------------------------- count-in
+
+    /** What a count-in counts to. */
+    enum class Ending { EASY, HARD, DONE }
+
+    /** The count-in playing, and when it gets to its ending. Only touched on the tones thread. */
+    private var counting: AudioTrack? = null
+    private var countingTo = 0L
+    private var countingBuzz: ScheduledFuture<*>? = null
+
+    /**
+     * The last seconds of an interval and what comes after it, [endsAt] (by the time since the
+     * phone started) being when it's over: a tick at 3, 2 and 1 seconds left, as far as those are
+     * within its last [withinMs], then the [ending]. It's all one sound, begun ahead of time in
+     * silence, so the beats are exactly a second apart; each played as its moment came, they were
+     * as uneven as the clock checks and the phone's sound starting up. Call it half a second or
+     * more before the first tick.
+     */
+    fun countIn(endsAt: Long, withinMs: Long, ending: Ending) {
+        if (player.isShutdown) return
+        player.execute {
+            try {
+                stopCounting()
+                countingTo = endsAt
+                countingBuzz = player.schedule({ buzzFor(ending) }, endsAt - SystemClock.elapsedRealtime(), TimeUnit.MILLISECONDS)
+                if (!sounds) return@execute
+                release?.cancel(false)
+                if (focus == null) focus = takeFocus()
+                val last = when (ending) {
+                    Ending.EASY -> goSound(false)
+                    Ending.HARD -> goSound(true)
+                    Ending.DONE -> doneSound()
+                }
+                val tick = tickSound()
+                val lead = endsAt - SystemClock.elapsedRealtime()
+                val clip = ShortArray((lead.coerceAtLeast(0) * rate / 1000).toInt() + last.size)
+                val end = clip.size - last.size
+                for (s in 1..3) {
+                    val at = end - s * rate
+                    if (s * 1000L < withinMs && at >= 0) tick.copyInto(clip, at)
+                }
+                last.copyInto(clip, end)
+                val track = trackOf(clip)
+                counting = track
+                // Getting it ready took a moment: begin that far in.
+                val late = (lead - (endsAt - SystemClock.elapsedRealtime())).coerceAtLeast(0) * rate / 1000
+                track.setPlaybackHeadPosition(late.toInt().coerceAtMost(end))
+                track.play()
+                val over = lead + last.size * 1000L / rate + 300
+                player.schedule({
+                    track.release()
+                    if (counting === track) counting = null
+                }, over, TimeUnit.MILLISECONDS)
+                giveFocusIn(over + 1200)
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    /** Paused, or over early: the count stops, unless it has got to its ending. */
+    fun stopCountIn() {
+        if (!player.isShutdown) player.execute { stopCounting() }
+    }
+
+    private fun stopCounting() {
+        if (SystemClock.elapsedRealtime() >= countingTo) return
+        countingBuzz?.cancel(false)
+        countingTo = 0
+        try {
+            counting?.pause()
+        } catch (_: IllegalStateException) {
+        }
+        counting = null
+        giveFocusIn(300)
+    }
+
+    private fun buzzFor(ending: Ending) = vibrate(
+        when (ending) {
+            Ending.EASY -> longArrayOf(0, 150)
+            Ending.HARD -> longArrayOf(0, 400)
+            Ending.DONE -> longArrayOf(0, 200, 100, 200, 100, 400)
+        }
+    )
 
     private val sounds get() = (context.applicationContext as EvolveApplication).store.settings.sounds
     private val otherAudio get() = (context.applicationContext as EvolveApplication).store.settings.otherAudio
@@ -199,27 +307,16 @@ class Tones(private val context: Context) {
         vibrate(longArrayOf(0, 250, 120, 250))
     }
 
-    /** The last seconds of an interval. */
-    fun tick() {
-        if (sounds) play(render(0.12, 0.1, 0.003, 0.6, listOf(880.0 to 1.0)))
-    }
-
-    /** A new interval: high for hard work, low for rest. */
+    /** A new interval that wasn't counted in: high for hard work, low for rest. */
     fun go(hard: Boolean) {
-        if (sounds) play(render(0.45, 0.3, 0.004, 0.75, listOf((if (hard) 1320.0 else 660.0) to 1.0, (if (hard) 2640.0 else 1320.0) to 0.2)))
-        vibrate(if (hard) longArrayOf(0, 400) else longArrayOf(0, 150))
+        if (sounds) play(goSound(hard))
+        buzzFor(if (hard) Ending.HARD else Ending.EASY)
     }
 
-    /** All done. */
+    /** All done, not counted in. */
     fun done() {
-        if (sounds) {
-            play(
-                render(0.2, 0.3, 0.004, 0.7, listOf(660.0 to 1.0)) +
-                    render(0.2, 0.3, 0.004, 0.7, listOf(880.0 to 1.0)) +
-                    render(0.6, 0.4, 0.004, 0.7, listOf(1320.0 to 1.0))
-            )
-        }
-        vibrate(longArrayOf(0, 200, 100, 200, 100, 400))
+        if (sounds) play(doneSound())
+        buzzFor(Ending.DONE)
     }
 
     /** Breathe in (the recovery breath is over: breathe on): the same singing bowl. */

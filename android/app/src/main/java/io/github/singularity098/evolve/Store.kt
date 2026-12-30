@@ -80,6 +80,8 @@ class Store(private val context: Context) {
 
     /** Sleep, activities' heart rate and daily steps, from Health Connect. */
     val sleep = SleepSync(context, this)
+    /** Evolve's own app on a watch: the heart rate as an activity goes on. */
+    val watch = WatchLink(context, this)
     /** Health Connect asked what its data is used for: a dialog says. */
     val explainSleep = MutableStateFlow(false)
 

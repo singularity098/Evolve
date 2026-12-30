@@ -47,7 +47,8 @@ import org.maplibre.geojson.Point
 
 /**
  * The map (MapLibre, OpenFreeMap's tiles) with the trail drawn on it, a
- * dot where the workout started and one where you are. With [follow] the
+ * dot where the workout started and an arrow where you are, turned the way
+ * you're heading. With [follow] the
  * map keeps you in the middle; a drag stops that ([onUserMoved]) until
  * [recenter] changes. Without [here] (a saved workout) it fits the trail,
  * and fits it again whenever [recenter] changes.
@@ -57,8 +58,6 @@ import org.maplibre.geojson.Point
  * and with [autoFit] false the trail is fitted only when [recenter] changes.
  * A start filled in afterwards (the recording began late) is dashed, and
  * [stopped] marks where a trip stood still for a while.
- * With [marker], where you are is drawn as the activity (see [Marker]), turned or facing
- * the way it's going, and on foot walking while [moving].
  *
  * A long trail (a flight: thousands of fixes) is thinned to what can be seen, off the main
  * thread, and redrawn at most every second or so: redrawn whole on every fix it fell
@@ -79,8 +78,6 @@ fun TrailMap(
     center: LatLon? = null,
     autoFit: Boolean = true,
     stopped: List<TrackStop> = emptyList(),
-    marker: Marker? = null,
-    moving: Boolean = false,
 ) {
     val context = LocalContext.current
     val look = LocalLook.current
@@ -94,9 +91,8 @@ fun TrailMap(
     val moved by rememberUpdatedState(onUserMoved)
     val tapped by rememberUpdatedState(onTap)
     val trailNow by rememberUpdatedState(trail)
-    // Which way it's heading (degrees from north), kept when it stops; and east or west.
+    // Which way it's heading (degrees from north), kept when it stops.
     var bearing by remember { mutableFloatStateOf(0f) }
-    var west by remember { mutableStateOf(false) }
 
     DisposableEffect(lifecycle) {
         val observer = LifecycleEventObserver { _, e ->
@@ -136,7 +132,7 @@ fun TrailMap(
     }
 
     // The map's look; a new one drops the old style's layers, so they're added again.
-    LaunchedEffect(map, style, marker) {
+    LaunchedEffect(map, style) {
         val m = map ?: return@LaunchedEffect
         loaded = null
         m.setStyle(Style.Builder().fromUri(style.base)) { st ->
@@ -148,10 +144,7 @@ fun TrailMap(
             st.addSource(GeoJsonSource("filled"))
             st.addSource(GeoJsonSource("stopped"))
             st.addImage(STOP_ICON, stopIcon(context.resources.displayMetrics.density))
-            marker?.let {
-                val paint = intArrayOf(look.paintA.toArgb(), look.paintB.toArgb(), look.paintC.toArgb())
-                MapMarkers.addImages(st, it, context.resources.displayMetrics.density, paint)
-            }
+            st.addImage(HERE_ICON, hereArrow(context.resources.displayMetrics.density, look.paintB.toArgb()))
             // A filled-in start: dashed, under the trail, as a guess at the way.
             st.addLayer(
                 LineLayer("filled-line", "filled").withProperties(
@@ -205,26 +198,15 @@ fun TrailMap(
                     PropertyFactory.circleStrokeWidth(2.5f),
                 )
             )
-            if (marker == null) {
-                st.addLayer(
-                    CircleLayer("here-dot", "here").withProperties(
-                        PropertyFactory.circleRadius(8f),
-                        PropertyFactory.circleColor(look.paintA.toArgb()),
-                        PropertyFactory.circleStrokeColor(android.graphics.Color.WHITE),
-                        PropertyFactory.circleStrokeWidth(3f),
-                    )
+            st.addLayer(
+                SymbolLayer(HERE_ICON, "here").withProperties(
+                    PropertyFactory.iconImage(HERE_ICON),
+                    PropertyFactory.iconRotate(bearing),
+                    PropertyFactory.iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_MAP),
+                    PropertyFactory.iconAllowOverlap(true),
+                    PropertyFactory.iconIgnorePlacement(true),
                 )
-            } else {
-                st.addLayer(
-                    SymbolLayer(HERE_ICON, "here").withProperties(
-                        PropertyFactory.iconImage(MapMarkers.image(marker, -1, west)),
-                        PropertyFactory.iconRotate(if (marker.rotates) bearing else 0f),
-                        PropertyFactory.iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_MAP),
-                        PropertyFactory.iconAllowOverlap(true),
-                        PropertyFactory.iconIgnorePlacement(true),
-                    )
-                )
-            }
+            )
             loaded = st
         }
     }
@@ -295,37 +277,14 @@ fun TrailMap(
         val st = loaded ?: return@LaunchedEffect
         val h = here ?: return@LaunchedEffect
         st.getSourceAs<GeoJsonSource>("here")?.setGeoJson(Point.fromLngLat(h.longitude, h.latitude))
-        if (marker != null) {
-            headingOf(h, trailNow)?.let { b ->
-                bearing = b
-                // East or west, with some give near due north or south so it doesn't flicker.
-                if (b in 190f..350f) west = true else if (b in 10f..170f) west = false
-            }
-            (st.getLayer(HERE_ICON) as? SymbolLayer)?.setProperties(PropertyFactory.iconRotate(if (marker.rotates) bearing else 0f))
-        }
+        headingOf(h, trailNow)?.let { bearing = it }
+        (st.getLayer(HERE_ICON) as? SymbolLayer)?.setProperties(PropertyFactory.iconRotate(bearing))
         val m = map ?: return@LaunchedEffect
         if (!placed) {
             placed = true
             m.cameraPosition = CameraPosition.Builder().target(LatLng(h.latitude, h.longitude)).zoom(15.5).build()
         } else if (follow) {
             m.animateCamera(CameraUpdateFactory.newLatLng(LatLng(h.latitude, h.longitude)), 600)
-        }
-    }
-
-    // The marker's pose: a stride's poses in turn while moving on foot, else standing.
-    LaunchedEffect(loaded, marker, moving, west) {
-        val st = loaded ?: return@LaunchedEffect
-        val m = marker ?: return@LaunchedEffect
-        val layer = st.getLayer(HERE_ICON) as? SymbolLayer ?: return@LaunchedEffect
-        if (!m.animated || !moving) {
-            layer.setProperties(PropertyFactory.iconImage(MapMarkers.image(m, -1, west)))
-            return@LaunchedEffect
-        }
-        var f = 0
-        while (true) {
-            layer.setProperties(PropertyFactory.iconImage(MapMarkers.image(m, f, west)))
-            f = (f + 1) % MapMarkers.FRAMES
-            delay(m.periodMs / MapMarkers.FRAMES)
         }
     }
 

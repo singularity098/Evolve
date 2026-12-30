@@ -260,6 +260,12 @@ pub struct MeditationSession {
     pub target_secs: u32,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
+pub struct Pause {
+    pub from_ms: i64,
+    pub to_ms: i64,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, uniffi::Record)]
 pub struct Session {
     pub kind: WorkoutKind,
@@ -267,6 +273,9 @@ pub struct Session {
     pub paused_at_ms: Option<i64>,
     /// Time spent paused, not counting a pause still going.
     pub paused_ms: i64,
+    /// Each pause that's over: from when to when.
+    #[serde(default)]
+    pub pauses: Vec<Pause>,
     pub keep_screen_on: bool,
     pub lifting: Option<LiftingSession>,
     pub gps: Option<GpsLive>,
@@ -285,6 +294,7 @@ impl Session {
             started_at_ms: now_ms,
             paused_at_ms: None,
             paused_ms: 0,
+            pauses: vec![],
             keep_screen_on,
             lifting: None,
             gps: None,
@@ -382,6 +392,8 @@ impl Session {
                     target_sets: settings.glide_sets.max(1),
                     left_sets: 0,
                     right_sets: 0,
+                    left_at_ms: vec![],
+                    right_at_ms: vec![],
                 })
                 .collect(),
         });
@@ -394,6 +406,18 @@ impl Session {
         (now_ms - self.started_at_ms - self.paused_ms - paused_now).max(0)
     }
 
+    /// The time by the clock when it had run for `elapsed_ms`: the inverse
+    /// of [Session::elapsed_ms], over the pauses that are over.
+    pub fn clock_at(&self, elapsed_ms: i64) -> i64 {
+        let mut at = self.started_at_ms + elapsed_ms;
+        for p in &self.pauses {
+            if p.from_ms < at {
+                at += p.to_ms - p.from_ms;
+            }
+        }
+        at
+    }
+
     pub fn pause(&mut self, now_ms: i64) {
         if self.paused_at_ms.is_none() {
             self.paused_at_ms = Some(now_ms);
@@ -403,6 +427,7 @@ impl Session {
     pub fn resume(&mut self, now_ms: i64) {
         if let Some(p) = self.paused_at_ms.take() {
             self.paused_ms += (now_ms - p).max(0);
+            self.pauses.push(Pause { from_ms: p, to_ms: now_ms.max(p) });
             if let Some(g) = self.gps.as_mut() {
                 g.seg += 1;
                 g.recent.clear();
@@ -712,14 +737,13 @@ impl Session {
     // ------------------------------------------------------------- glides
 
     /// How many sets of a glide are done on one side (at most its target).
-    pub fn set_glide_sets(&mut self, glide: usize, left: bool, sets: u32) {
+    pub fn set_glide_sets(&mut self, glide: usize, left: bool, sets: u32, now_ms: i64) {
         let Some(g) = self.nerve.as_mut().and_then(|n| n.glides.get_mut(glide)) else { return };
         let sets = sets.min(g.target_sets);
-        if left {
-            g.left_sets = sets;
-        } else {
-            g.right_sets = sets;
-        }
+        let (done, at) = if left { (&mut g.left_sets, &mut g.left_at_ms) } else { (&mut g.right_sets, &mut g.right_at_ms) };
+        *done = sets;
+        // Several marked at once were all done by now.
+        at.resize(sets as usize, now_ms);
     }
 
     // ------------------------------------------------------------ breath
@@ -748,6 +772,7 @@ impl Session {
                     breaths: b.target_breaths,
                     hold_secs: (now_ms - b.phase_started_ms).max(0) as f64 / 1000.0,
                     recovery_secs: b.recovery_secs,
+                    hold_at_ms: Some(b.phase_started_ms),
                 });
                 b.phase = BreathPhase::Recovery;
             }
@@ -785,6 +810,21 @@ pub fn flatten(program: &TimerProgram) -> Vec<FlatStep> {
                 out.push(FlatStep { label: i.label.clone(), secs: i.secs, intensity: i.intensity, rep, reps });
             }
         }
+    }
+    out
+}
+
+/// The intervals played in `elapsed_ms` of a program, at `clock`'s times.
+pub fn played(program: &TimerProgram, elapsed_ms: i64, clock: impl Fn(i64) -> i64) -> Vec<IntervalLog> {
+    let mut at = 0;
+    let mut out = vec![];
+    for s in flatten(program) {
+        let to = (at + s.secs as i64 * 1000).min(elapsed_ms);
+        if to <= at {
+            break;
+        }
+        out.push(IntervalLog { label: s.label, intensity: s.intensity, rep: s.rep, reps: s.reps, from_ms: clock(at), to_ms: clock(to) });
+        at = to;
     }
     out
 }

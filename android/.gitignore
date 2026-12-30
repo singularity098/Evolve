@@ -5,3 +5,4 @@
 /app/src/main/jniLibs/
 /local.properties
 /.kotlin/
+/wear/build/

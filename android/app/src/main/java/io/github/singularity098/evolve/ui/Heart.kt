@@ -80,7 +80,16 @@ fun HeartPanel(store: Store, w: Workout, detail: HeartDetail?) {
             }
             if (detail.samples.size > 1) {
                 val points = remember(detail) { detail.samples.map { TimePoint(it.tMs, it.bpm.toDouble()) } }
-                TimeChart(points, Modifier.fillMaxWidth().height(180.dp), fromZero = false, format = { "${it.roundToInt()} bpm" })
+                val look = LocalLook.current
+                val marks = remember(detail, look) {
+                    detail.marks.map { m ->
+                        // Exercises (and glides) next to each other take turns with the theme's colours.
+                        val color = m.intensity?.let { look.intensity(it) } ?: if (m.group % 2u == 0u) look.paintA else look.paintC
+                        TimeMark(m.fromMs, m.toMs, m.label, color)
+                    }
+                }
+                TimeChart(points, Modifier.fillMaxWidth().height(if (marks.isEmpty()) 180.dp else 200.dp), fromZero = false, marks = marks) { "${it.roundToInt()} bpm" }
+                marksText(w, detail)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = dim) }
             }
             val first = detail.firstThird?.roundToInt()
             val last = detail.lastThird?.roundToInt()
@@ -98,6 +107,15 @@ fun HeartPanel(store: Store, w: Workout, detail: HeartDetail?) {
             Text(readingsText(detail), style = MaterialTheme.typography.bodySmall, color = dim)
         }
     }
+}
+
+/** What the marks under the chart are. */
+private fun marksText(w: Workout, d: HeartDetail): String? = when {
+    d.marks.isEmpty() -> null
+    w.lifting != null -> "Each dot is a set done, a new colour for each exercise. Tap the chart to see which."
+    w.nerve != null -> "Each dot is a set done, a new colour for each glide. Tap the chart to see which."
+    w.breath != null -> "Each bar is a breath hold. Tap the chart to see which."
+    else -> "The bars are the intervals, by how hard they were. Tap the chart to see which."
 }
 
 private fun readingsText(d: HeartDetail): String {

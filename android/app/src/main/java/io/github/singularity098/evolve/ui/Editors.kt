@@ -374,7 +374,7 @@ fun ProgramEditor(store: Store, id: String, onClose: () -> Unit) {
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 androidx.compose.foundation.layout.Box(
-                                    Modifier.size(12.dp).clip(CircleShape).background(intensityColor(iv.intensity)),
+                                    Modifier.size(12.dp).clip(CircleShape).background(LocalLook.current.intensity(iv.intensity)),
                                 )
                                 Text(iv.label, Modifier.padding(start = 10.dp).weight(1f))
                                 Text(formatDuration(iv.secs.toDouble()), color = MaterialTheme.colorScheme.onSurfaceVariant)

@@ -244,7 +244,7 @@ object EvolveIcons {
             weight = 1.7f,
         )
     }
-    /** A car from above, nose up: body, windscreen, rear window, mirrors (like its map marker). */
+    /** A car from above, nose up: body, windscreen, rear window, mirrors. */
     val Car: ImageVector by lazy {
         icon(
             "Car",

@@ -318,9 +318,9 @@ fn nerve_gliding_sets_a_side() {
     let n = s.nerve.unwrap();
     assert_eq!(n.glides.len(), glide_catalogue().len());
     assert_eq!((n.glides[0].target_sets, n.glides[0].reps), (2, 8));
-    e.set_glide_sets(0, true, 2).unwrap();
-    e.set_glide_sets(0, false, 5).unwrap(); // no more than the target
-    let s = e.set_glide_sets(1, true, 1).unwrap();
+    e.set_glide_sets(0, true, 2, 1000).unwrap();
+    e.set_glide_sets(0, false, 5, 2000).unwrap(); // no more than the target
+    let s = e.set_glide_sets(1, true, 1, 3000).unwrap();
     let n = s.nerve.unwrap();
     assert_eq!((n.glides[0].left_sets, n.glides[0].right_sets, n.glides[1].left_sets), (2, 2, 1));
     let id = e.finish_session(300_000, "".into(), "".into(), None, false).unwrap();
@@ -1281,6 +1281,92 @@ fn heart_rate_settles_and_peaks_with_the_sets() {
     let d = e.heart_detail(id).unwrap();
     assert_eq!(d.set_peaks[0][..3], [Some(150), None, None], "none near the second set, the third not done");
     assert!(d.first_third.unwrap() > d.last_third.unwrap() + 20.0);
+}
+
+#[test]
+fn sets_and_intervals_are_marked_under_the_heart_rate() {
+    let (_d, e) = engine();
+    e.start_lifting(Some("5x5-a".into()), 0).unwrap();
+    e.complete_set(0, 0, 5, MINUTE).unwrap();
+    e.complete_set(1, 0, 5, 3 * MINUTE).unwrap();
+    e.complete_set(0, 1, 5, 2 * MINUTE).unwrap();
+    let id = e.finish_session(9 * MINUTE, "".into(), "".into(), None, false).unwrap();
+    e.put_heart(id.clone(), beats(0, MINUTE, &[90; 9])).unwrap();
+    let marks = e.heart_detail(id).unwrap().marks;
+    let at: Vec<_> = marks.iter().map(|m| (m.from_ms / MINUTE, m.group)).collect();
+    assert_eq!(at, [(1, 0), (2, 0), (3, 1)], "in order, by exercise");
+    assert!(marks[1].label.ends_with(", set 2"), "{}", marks[1].label);
+
+    // 10 s, then twice (20 s, 30 s); paused for a minute during the second interval.
+    let step = |label: &str, secs, intensity| TimerInterval { label: label.into(), secs, intensity };
+    let program = TimerProgram {
+        id: "".into(),
+        name: "Short".into(),
+        blocks: vec![
+            TimerBlock { repeats: 1, intervals: vec![step("Ready", 10, Intensity::Rest)] },
+            TimerBlock { repeats: 2, intervals: vec![step("Go", 20, Intensity::Max), step("Easy", 30, Intensity::Easy)] },
+        ],
+    };
+    let p = e.save_program(program).unwrap();
+    let begin = |at| e.start_timer(WorkoutKind::StationaryBike, TimerMode::Program, Some(p.id.clone()), 0, at).unwrap();
+    begin(HOUR);
+    e.pause(HOUR + 15_000).unwrap();
+    e.resume(HOUR + 75_000).unwrap();
+    let id = e.finish_session(HOUR + 125_000, "".into(), "".into(), None, false).unwrap();
+    e.put_heart(id.clone(), beats(HOUR, 5000, &[90; 20])).unwrap();
+    let marks = e.heart_detail(id.clone()).unwrap().marks;
+    let spans: Vec<_> = marks.iter().map(|m| ((m.from_ms - HOUR) / 1000, (m.to_ms - HOUR) / 1000)).collect();
+    assert_eq!(spans, [(0, 10), (10, 90), (90, 120), (120, 125)], "the last one cut short");
+    assert_eq!(marks[1].label, "Go, round 1 of 2");
+    assert_eq!(marks[1].intensity, Some(Intensity::Max));
+
+    // Saved before the times were kept: worked out from the program, unless it was paused.
+    let mut w = e.workout(id).unwrap();
+    w.timer.as_mut().unwrap().intervals.clear();
+    assert!(heart::marks(&w, &[p.clone()]).is_empty());
+    begin(2 * HOUR);
+    let id = e.finish_session(3 * HOUR, "".into(), "".into(), None, false).unwrap();
+    let mut w = e.workout(id).unwrap();
+    let now = heart::marks(&w, &[]);
+    assert_eq!(now.len(), 5);
+    w.timer.as_mut().unwrap().intervals.clear();
+    assert_eq!(heart::marks(&w, &[p]), now);
+    assert!(heart::marks(&w, &[]).is_empty());
+
+    e.start_nerve_glide(4 * HOUR).unwrap();
+    e.set_glide_sets(0, true, 2, 4 * HOUR + MINUTE).unwrap();
+    e.set_glide_sets(0, true, 1, 4 * HOUR + 2 * MINUTE).unwrap();
+    e.set_glide_sets(0, false, 1, 4 * HOUR + 3 * MINUTE).unwrap();
+    let id = e.finish_session(5 * HOUR, "".into(), "".into(), None, false).unwrap();
+    let marks = heart::marks(&e.workout(id).unwrap(), &[]);
+    assert_eq!(marks.iter().map(|m| (m.from_ms - 4 * HOUR) / MINUTE).collect::<Vec<_>>(), [1, 3]);
+}
+
+#[test]
+fn heart_rate_from_the_watch_app_is_saved_with_the_activity() {
+    let (dir, e) = engine();
+    e.add_heart(beats(0, 1000, &[80])).unwrap(); // nothing under way
+    e.start_gps(WorkoutKind::Walk, 0).unwrap();
+    e.add_heart(beats(0, 1000, &[100; 60])).unwrap();
+    // The app is ended halfway through writing a reading, and opened again.
+    drop(e);
+    let path = dir.path().join("session-heart.ndjson");
+    let text = std::fs::read_to_string(&path).unwrap();
+    std::fs::write(&path, text + "\n{\"t_ms\":60").unwrap();
+    let e = Engine::new(dir.path().to_string_lossy().into()).unwrap();
+    e.add_heart(beats(61_000, 1000, &[120; 60])).unwrap();
+    let id = e.finish_session(10 * MINUTE, "".into(), "".into(), None, false).unwrap();
+    assert!(!path.exists());
+    assert_eq!(e.workout(id.clone()).unwrap().heart.unwrap().readings, 120);
+    // Health Connect has fewer, but some from after the watch app lost touch: only those are added.
+    assert!(e.put_heart(id.clone(), beats(30_500, MINUTE, &[90; 9])).unwrap());
+    assert_eq!(e.workout(id.clone()).unwrap().heart.unwrap().readings, 127);
+    assert!(!e.put_heart(id, beats(30_500, MINUTE, &[90; 9])).unwrap(), "nothing more");
+
+    // The next one starts with none.
+    e.start_gps(WorkoutKind::Walk, HOUR).unwrap();
+    let id = e.finish_session(2 * HOUR, "".into(), "".into(), None, false).unwrap();
+    assert!(e.workout(id).unwrap().heart.is_none());
 }
 
 #[test]

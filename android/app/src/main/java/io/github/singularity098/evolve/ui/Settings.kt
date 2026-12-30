@@ -26,6 +26,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -42,6 +44,7 @@ import io.github.singularity098.evolve.core.MapMode
 import io.github.singularity098.evolve.core.OtherAudio
 import io.github.singularity098.evolve.core.WeightUnit
 import io.github.singularity098.evolve.SleepSync
+import io.github.singularity098.evolve.wire.WatchState
 import io.github.singularity098.evolve.core.formatDuration
 import io.github.singularity098.evolve.core.formatHoursMinutes
 import io.github.singularity098.evolve.core.formatNumber
@@ -65,6 +68,15 @@ fun SettingsScreen(store: Store, host: Host) {
         page == SettingsPage.Reminders -> RemindersPage(store, onClose = { page = SettingsPage.Main })
         else -> MainSettings(store, host) { page = it }
     }
+}
+
+private fun watchText(watches: List<String>?, state: WatchState?): String = when {
+    watches == null -> "Looking…"
+    watches.isEmpty() -> "Not found. It's a small app of its own for a Wear OS watch, which sends your heart rate here during activities"
+    state == WatchState.NOT_ALLOWED -> "On ${watches.first()}, but not allowed the heart rate: open it there once"
+    state == WatchState.NO_SENSOR -> "On ${watches.first()}, but it found no heart rate sensor there"
+    state == WatchState.REFUSED -> "On ${watches.first()}, but the watch wouldn't let it start in the background"
+    else -> "On ${watches.first()}: your heart rate comes by itself during activities"
 }
 
 @Composable
@@ -214,6 +226,14 @@ private fun MainSettings(store: Store, host: Host, open: (SettingsPage) -> Unit)
                     else -> host.connectSleep()
                 }
             }
+        }
+        item {
+            // Looked for each time this is shown, and again when it's tapped.
+            var looked by remember { mutableIntStateOf(0) }
+            var watches by remember { mutableStateOf<List<String>?>(null) }
+            val state by store.watch.state.collectAsStateWithLifecycle()
+            LaunchedEffect(looked) { watches = store.watch.watches().map { it.second } }
+            NavRow(EvolveIcons.Heart, "Evolve on your watch", watchText(watches, state)) { looked++ }
         }
         item {
             StepRow("Sleep goal", formatHoursMinutes(s.sleepGoalMin.toDouble() * 60), "What the sleep score takes as a full night") { d ->

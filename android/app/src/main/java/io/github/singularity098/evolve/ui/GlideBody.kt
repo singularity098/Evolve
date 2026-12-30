@@ -9,7 +9,8 @@ import kotlin.math.sqrt
 
 // The person who shows the nerve glides: a jointed body made of tapered rods, in centimetres,
 // posed by the same start and end as each glide's written steps. GlideGlass.kt draws the body as
-// glass, Glides.kt the nerve in it. No Android here, only the maths.
+// glass, Glides.kt the nerve in it, and GlideClose.kt has the hand or foot from close by. No Android
+// here, only the maths.
 
 /** A point or a direction: x to the picture's right, y up, z towards you. */
 internal data class Vec(val x: Float, val y: Float, val z: Float) {
@@ -26,25 +27,38 @@ internal data class Vec(val x: Float, val y: Float, val z: Float) {
         this * cos(angle) + (axis cross this) * sin(angle) + axis * ((axis dot this) * (1 - cos(angle)))
 }
 
-private val AxisX = Vec(1f, 0f, 0f)
+internal val AxisX = Vec(1f, 0f, 0f)
 private val AxisZ = Vec(0f, 0f, 1f)
 
-private fun rad(degrees: Float) = degrees * PI.toFloat() / 180f
-private fun lerp(a: Float, b: Float, t: Float) = a + (b - a) * t
-private fun mix(a: Vec, b: Vec, t: Float) = a + (b - a) * t
+internal fun rad(degrees: Float) = degrees * PI.toFloat() / 180f
+internal fun lerp(a: Float, b: Float, t: Float) = a + (b - a) * t
+internal fun mix(a: Vec, b: Vec, t: Float) = a + (b - a) * t
 
 /** What a rod belongs to: the limb that glides is lit more, the chair less. */
 internal enum class Part { BODY, LIMB, CHAIR }
 
-/** A tapered rod from [a] to [b]; [blend] is how softly it melts into its neighbours. */
-internal class Rod(val a: Vec, val b: Vec, val ra: Float, val rb: Float, val part: Part, val blend: Float)
+/**
+ * A tapered rod from [a] to [b]; [blend] is how softly it melts into its neighbours, and [served]
+ * (0 to 1) how much of its feeling is the nerve's, which lights it.
+ */
+internal class Rod(val a: Vec, val b: Vec, val ra: Float, val rb: Float, val part: Part, val blend: Float, val served: Float = 0f)
+
+/** A nerve, or a branch of one, through [points], with [beads] on it that slide by [slide] of its length. */
+internal class Nerve(val points: List<Vec>, val beads: Int, val slide: Float)
+
+/** The end of the limb that glides, for the view from close by: which way its fingers (or toes) and its palm (or sole) point. */
+internal class LimbEnd(val upper: Vec, val joint: Vec, val fingers: Vec, val palm: Vec, val curl: Float, val reach: Float)
 
 /**
  * A posed body. The rods are in [groups] that melt together within each group only, so a hand
- * near the face doesn't. [nerve] runs from the neck (or the low back) to the fingers (or the sole),
- * and [reach] is how far through the glide it is, 0 to 1.
+ * near the face doesn't. The nerve of the whole body runs from the neck (or the low back) to the
+ * fingers (or the sole), and [reach] is how far through the glide it is, 0 to 1. It [fades] out
+ * towards the bottom where the figure is cut off, and [labels] name a few places.
  */
-internal class GlideBody(val groups: List<List<Rod>>, val nerve: List<Vec>, val seated: Boolean, val reach: Float)
+internal class GlideBody(
+    val groups: List<List<Rod>>, val nerves: List<Nerve>, val seated: Boolean, val fades: Boolean, val reach: Float,
+    val end: LimbEnd, val labels: List<Pair<String, Vec>> = emptyList(),
+)
 
 /** All that moves repeats in this many seconds (a glide is 4, the slow turn of the view 14). */
 internal const val GLIDE_LOOP_SECS = 28
@@ -103,10 +117,10 @@ private fun joint(a: Vec, b: Vec, upper: Float, lower: Float, pole: Vec): Vec {
     return a + u * x + side * sqrt(max(0f, upper * upper - x * x))
 }
 
-private class Builder {
+internal class Builder {
     val groups = List(7) { mutableListOf<Rod>() }
-    fun rod(group: Int, a: Vec, b: Vec, ra: Float, rb: Float, part: Part, blend: Float) {
-        groups[group] += Rod(a, b, ra, rb, part, blend)
+    fun rod(group: Int, a: Vec, b: Vec, ra: Float, rb: Float, part: Part, blend: Float, served: Float = 0f) {
+        groups[group] += Rod(a, b, ra, rb, part, blend, served)
     }
 }
 
@@ -209,6 +223,7 @@ internal fun glideBody(id: String, t: Float): GlideBody {
     b.rod(1, head(8f, 9.6f, -0.6f), head(7.6f, 6.8f, 0f), 1.5f, 0.9f, body, 0.8f)
 
     val nerve: List<Vec>
+    val end: LimbEnd
     if (!seated) {
         // The arm at rest.
         val restShoulder = Vec(-17.6f, 43.6f, -1.6f)
@@ -279,6 +294,7 @@ internal fun glideBody(id: String, t: Float): GlideBody {
         b.rod(2, mix(elbow, wrist, 0.14f), mix(elbow, wrist, 0.36f), 3.5f, 3.6f, limb, 4f)
         val hand = b.hand(2, wrist, fingers, palm, limb, -1f, curl, ok = id == "ulnar")
         nerve = armNerve(id, shoulder, elbow, wrist, hand)
+        end = LimbEnd(elbow, wrist, fingers, palm, curl, wristReach)
 
         // The thighs; the views end above the knees.
         for (s in floatArrayOf(-1f, 1f)) b.rod(0, Vec(s * 8.6f, -3f, -0.4f), Vec(s * 9.4f, -45f, 0.6f), 8.6f, 5.6f, body, 3f)
@@ -299,6 +315,7 @@ internal fun glideBody(id: String, t: Float): GlideBody {
         b.rod(4, heel - foot * 2.6f, heel + foot * 14.5f, 3.1f, 2.3f, limb, 1.2f)
         b.rod(4, ankle, ankle + foot * 8f + sole * 2.4f, 3f, 2.4f, limb, 2f)
         nerve = legNerve(hip, knee, ankle, heel, heel + foot * 16f)
+        end = LimbEnd(knee, ankle, foot, sole, 0f, wristReach)
 
         // The other leg, its foot flat.
         val hip2 = Vec(8.8f, -2.5f, 0f)
@@ -327,7 +344,7 @@ internal fun glideBody(id: String, t: Float): GlideBody {
         }
         for (y in floatArrayOf(16f, 28f)) b.rod(6, Vec(-15f, y, -17.4f), Vec(15f, y, -18.8f), 1.9f, 1.9f, Part.CHAIR, 0.5f)
     }
-    return GlideBody(b.groups, nerve, seated, reach)
+    return GlideBody(b.groups, listOf(Nerve(nerve, 15, 0.085f)), seated, fades = !seated, reach, end)
 }
 
 /** The nerve an arm glide is named for, from the neck to the fingers it serves. */

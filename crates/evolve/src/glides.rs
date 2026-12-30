@@ -18,6 +18,10 @@ pub struct GlideInfo {
     pub name: String,
     /// Where it's felt, in a few words.
     pub area: String,
+    /// The fingers and the side of the hand (or the foot) this nerve serves: what's lit in the close view.
+    pub serves: String,
+    /// How the hand or foot is held, and how it turns.
+    pub hold: String,
     /// Where to begin.
     pub start: String,
     /// The movement, done slowly, then back to the start: one rep.
@@ -31,11 +35,14 @@ pub const GLIDE_CAUTION: &str = "Slow and easy, about two seconds each way. A mi
 never pain, and no tingling or numbness that lingers. If symptoms come on, stop and do fewer next time. \
 Check with a doctor or physio first if you have a recent injury, surgery or worsening symptoms.";
 
-fn glide(id: &str, name: &str, area: &str, start: &str, moves: &[&str], note: &str) -> GlideInfo {
+#[allow(clippy::too_many_arguments)]
+fn glide(id: &str, name: &str, area: &str, serves: &str, hold: &str, start: &str, moves: &[&str], note: &str) -> GlideInfo {
     GlideInfo {
         id: id.into(),
         name: name.into(),
         area: area.into(),
+        serves: serves.into(),
+        hold: hold.into(),
         start: start.into(),
         moves: moves.iter().map(|m| m.to_string()).collect(),
         note: note.into(),
@@ -48,6 +55,8 @@ pub fn catalogue() -> Vec<GlideInfo> {
             "median",
             "Median nerve glide",
             "Palm side of the forearm, thumb and first fingers",
+            "Lit up: the thumb, first and middle fingers and the near half of the ring finger, on the palm side. The nerve runs down the middle of the wrist.",
+            "The hand: in line with the forearm to begin, palm towards your head. The wrist and fingers then bend back, so the palm faces out and the fingers point down to the floor.",
             "Stand or sit tall. Raise the arm out to the side, a little below shoulder height, \
              elbow bent and palm up, wrist relaxed. Head upright.",
             &[
@@ -61,6 +70,8 @@ pub fn catalogue() -> Vec<GlideInfo> {
             "ulnar",
             "Ulnar nerve glide",
             "Inside of the elbow, little and ring fingers",
+            "Lit up: the little finger and the half of the ring finger next to it, front and back. The nerve runs down the little finger's side of the wrist.",
+            "The hand: palm up to begin, in an \"OK\". It turns over on the way in, so at your face the palm is towards you and the fingers point down.",
             "Stand tall, the arm straight out to the side at shoulder height, palm up. Make an \"OK\" sign: \
              a circle with the thumb and first finger. Head upright.",
             &[
@@ -76,6 +87,8 @@ pub fn catalogue() -> Vec<GlideInfo> {
             "radial",
             "Radial nerve glide",
             "Back of the forearm and hand, thumb side",
+            "Lit up: the back of the hand on the thumb side, and the backs of the thumb, first and middle fingers, but not their tips. The nerve crosses the wrist on the thumb's side.",
+            "The hand: palm facing your leg to begin. The arm turns in until the palm faces backwards, then the wrist bends so it faces up behind you.",
             "Stand tall, the arm hanging by your side, elbow straight, palm facing your body, \
              shoulder relaxed. Head upright.",
             &[
@@ -90,6 +103,8 @@ pub fn catalogue() -> Vec<GlideInfo> {
             "sciatic",
             "Sciatic nerve glide",
             "Back of the thigh, calf and foot",
+            "Lit up: the sole, the outer edge and the toes. One branch runs behind the inner ankle bone to the sole, the other over the top of the foot.",
+            "The foot: flat on the floor to begin. As the knee straightens the toes come up towards you, the heel leading.",
             "Sit tall towards the front of a chair, hands resting on your thighs, \
              both feet flat on the floor.",
             &[

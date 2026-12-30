@@ -10,7 +10,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -18,9 +20,13 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.singularity098.evolve.core.DistanceUnit
@@ -46,22 +52,30 @@ fun AltitudeChart(track: List<TrackPoint>, unit: DistanceUnit, modifier: Modifie
 /** A value at a time; the line isn't joined from one [seg] to the next. */
 data class TimePoint(val tMs: Long, val value: Double, val seg: UInt = 0u)
 
+/** Something to mark under a chart: a stretch of the time, or a moment ([fromMs] and [toMs] the same). */
+data class TimeMark(val fromMs: Long, val toMs: Long, val label: String, val color: Color)
+
 /**
  * Something over an activity's time. The scale starts at zero (or below it)
  * with [fromZero], else near the lowest value. A tap or a drag shows the
- * value and the time at that point.
+ * value and the time at that point, and the mark it's at.
+ * The [marks] are along the bottom: a bar for a stretch, a dot for a moment.
  */
 @Composable
-fun TimeChart(pts: List<TimePoint>, modifier: Modifier = Modifier, fromZero: Boolean, format: (Double) -> String) {
+fun TimeChart(
+    pts: List<TimePoint>, modifier: Modifier = Modifier, fromZero: Boolean, marks: List<TimeMark> = emptyList(), format: (Double) -> String,
+) {
     if (pts.size < 2) return
     val look = LocalLook.current
     val measurer = rememberTextMeasurer()
     val labelColor = MaterialTheme.colorScheme.onSurfaceVariant
     val grid = MaterialTheme.colorScheme.outlineVariant
     val textColor = MaterialTheme.colorScheme.onSurface
+    val labelBack = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.85f)
     var selected by remember(pts) { mutableStateOf<Int?>(null) }
-    val t0 = pts.first().tMs
-    val t1 = pts.last().tMs.coerceAtLeast(t0 + 1)
+    // The marks may begin before the first reading, or go on after the last.
+    val t0 = minOf(pts.first().tMs, marks.minOfOrNull { it.fromMs } ?: Long.MAX_VALUE)
+    val t1 = maxOf(pts.last().tMs, marks.maxOfOrNull { it.toMs } ?: Long.MIN_VALUE, t0 + 1)
     val top = pts.maxOf { it.value }
     val bottom = pts.minOf { it.value }.let { if (fromZero) minOf(0.0, it) else it }
     // From the ground (or below it, for a field under sea level) to the round
@@ -76,7 +90,9 @@ fun TimeChart(pts: List<TimePoint>, modifier: Modifier = Modifier, fromZero: Boo
     // The plot starts past the widest height label.
     val left = (0..lines).maxOf { measurer.measure(format(lo + step * it), axisStyle).size.width } + 12f
     fun xOf(t: Long, w: Float) = left + (t - t0).toFloat() / (t1 - t0) * (w - left - 8f)
-    fun yOf(v: Double, h: Float) = (h - 24f) - ((v - lo) / (hi - lo)).toFloat() * (h - 40f)
+    // Below the plot: the marks, if there are any, then the times.
+    val lane = if (marks.isEmpty()) 0f else with(LocalDensity.current) { 18.dp.toPx() }
+    fun yOf(v: Double, h: Float) = (h - lane - 24f) - ((v - lo) / (hi - lo)).toFloat() * (h - lane - 40f)
     fun nearest(x: Float, w: Float): Int = pts.indices.minBy { abs(xOf(pts[it].tMs, w) - x) }
 
     Canvas(
@@ -100,7 +116,21 @@ fun TimeChart(pts: List<TimePoint>, modifier: Modifier = Modifier, fromZero: Boo
         val end = measurer.measure(timeLabel(t1), style)
         drawText(end, topLeft = Offset(w - end.size.width, h - 14f))
 
-        val base = h - 24f
+        val base = h - lane - 24f
+        val middle = base + lane / 2 + 2.dp.toPx()
+        for (m in marks) {
+            val x = xOf(m.fromMs, w)
+            if (m.toMs > m.fromMs) {
+                // A sliver of a gap between one and the next, but never so much that a short one goes.
+                val wide = (xOf(m.toMs, w) - x).let { maxOf(it - 1.5.dp.toPx(), it * 0.6f, 1f) }
+                val tall = 8.dp.toPx()
+                val round = minOf(2.dp.toPx(), wide / 2)
+                drawRoundRect(m.color, Offset(x, middle - tall / 2), Size(wide, tall), CornerRadius(round, round))
+            } else {
+                drawLine(m.color.copy(alpha = 0.22f), Offset(x, 16f), Offset(x, base), 1.dp.toPx())
+                drawCircle(m.color, 3.5.dp.toPx(), Offset(x, middle))
+            }
+        }
         val brush = Brush.verticalGradient(listOf(look.paintB.copy(alpha = 0.30f), Color.Transparent), startY = 0f, endY = h)
         val stroke = Stroke(3.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
         // One line, and the area under it, a segment.
@@ -131,10 +161,22 @@ fun TimeChart(pts: List<TimePoint>, modifier: Modifier = Modifier, fromZero: Boo
             drawLine(textColor.copy(alpha = 0.4f), Offset(x, 0f), Offset(x, base), 1.5f)
             drawCircle(Color.White, 6.dp.toPx(), Offset(x, y))
             drawCircle(look.paintB, 4.dp.toPx(), Offset(x, y))
+            // The stretch this is in, or the moment nearest, within a finger's width.
+            val mark = marks.firstOrNull { p.tMs in it.fromMs until it.toMs }
+                ?: marks.filter { it.toMs == it.fromMs }.minByOrNull { abs(it.fromMs - p.tMs) }?.takeIf { abs(xOf(it.fromMs, w) - x) < 14.dp.toPx() }
             val label = measurer.measure(
-                "${format(p.value)} · ${timeLabel(p.tMs)}",
-                TextStyle(fontSize = 12.sp, color = textColor),
+                "${format(p.value)} · ${timeLabel(p.tMs)}" + (mark?.let { "\n${it.label}" } ?: ""),
+                TextStyle(fontSize = 12.sp, color = textColor, textAlign = TextAlign.Center),
+                overflow = TextOverflow.Ellipsis,
+                maxLines = 2,
+                constraints = Constraints(maxWidth = (w - left).toInt().coerceAtLeast(1)),
             )
+            if (mark != null) {
+                drawRoundRect(
+                    labelBack, Offset((x - label.size.width / 2).coerceAtLeast(left).coerceAtMost(w - label.size.width).coerceAtLeast(0f) - 4.dp.toPx(), 0f),
+                    Size(label.size.width + 8.dp.toPx(), label.size.height.toFloat()), CornerRadius(4.dp.toPx(), 4.dp.toPx()),
+                )
+            }
             // Clear of the numbers, unless large text leaves no room for that.
             val lx = (x - label.size.width / 2).coerceAtLeast(left).coerceAtMost(w - label.size.width).coerceAtLeast(0f)
             drawText(label, topLeft = Offset(lx, 0f))

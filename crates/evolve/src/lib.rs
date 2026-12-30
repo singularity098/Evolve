@@ -7,7 +7,7 @@
 //! * `heart/<workout id>.json`: the heart rate during a workout, from a watch
 //! * `steps.json`: each day's steps, read from Health Connect
 //! * `sleep.json`: the nights read from Health Connect
-//! * `session.json` and `session-track.ndjson`: the workout under way
+//! * `session.json`, `session-track.ndjson` and `session-heart.ndjson`: the workout under way
 //!
 //! Every change is written at once (to a temporary file, then renamed), so
 //! nothing is lost if Android ends the app.
@@ -34,7 +34,7 @@ pub mod sleep;
 pub mod stats;
 
 pub use glides::GlideInfo;
-pub use heart::{HeartDetail, HeartLog, HeartSample, HeartSpan, HeartZone};
+pub use heart::{HeartDetail, HeartLog, HeartMark, HeartSample, HeartSpan, HeartZone};
 pub use model::*;
 pub use session::*;
 pub use overview::{GraphCard, GraphGroup};
@@ -312,6 +312,8 @@ struct Inner {
     session: Option<Session>,
     /// The workout under way's trail.
     track: Vec<TrackPoint>,
+    /// Its heart rate, from Evolve's app on the watch.
+    heart: Vec<HeartSample>,
 }
 
 #[derive(uniffi::Object)]
@@ -375,6 +377,9 @@ impl Inner {
     }
     fn session_track_path(&self) -> PathBuf {
         self.dir.join("session-track.ndjson")
+    }
+    fn session_heart_path(&self) -> PathBuf {
+        self.dir.join("session-heart.ndjson")
     }
     fn track_path(&self, id: &str) -> PathBuf {
         workout_file(&self.dir, "tracks", id)
@@ -452,6 +457,7 @@ impl Inner {
             None => {
                 let _ = fs::remove_file(self.session_path());
                 let _ = fs::remove_file(self.session_track_path());
+                let _ = fs::remove_file(self.session_heart_path());
                 Ok(())
             }
         }
@@ -467,7 +473,9 @@ impl Inner {
 
     fn start(&mut self, s: Session) -> Result<Session> {
         self.track.clear();
+        self.heart.clear();
         let _ = fs::remove_file(self.session_track_path());
+        let _ = fs::remove_file(self.session_heart_path());
         self.session = Some(s.clone());
         self.save_session()?;
         Ok(s)
@@ -505,7 +513,7 @@ impl Engine {
     pub fn new(dir: String) -> Result<Arc<Engine>> {
         let dir = PathBuf::from(dir);
         fs::create_dir_all(dir.join("tracks"))?;
-        let mut inner = Inner { dir, db: Database::default(), sleep: vec![], steps: vec![], session: None, track: vec![] };
+        let mut inner = Inner { dir, db: Database::default(), sleep: vec![], steps: vec![], session: None, track: vec![], heart: vec![] };
         let data = inner.data_path();
         inner.db = if data.exists() {
             let bytes = fs::read(&data)?;
@@ -549,6 +557,11 @@ impl Engine {
                         // Ended halfway through a point: the next one mustn't join onto it.
                         inner.save_session_track()?;
                     }
+                }
+            }
+            if inner.session.is_some() {
+                if let Ok(text) = fs::read_to_string(inner.session_heart_path()) {
+                    inner.heart = text.lines().filter_map(|l| serde_json::from_str(l).ok()).collect();
                 }
             }
             if inner.session.as_mut().is_some_and(|s| s.catch_up(&inner.track)) {
@@ -985,7 +998,10 @@ impl Engine {
         let mut g = self.lock();
         let Some(i) = g.db.workouts.iter().position(|w| w.id == id) else { return Ok(false) };
         let w = &g.db.workouts[i];
-        let samples = heart::tidy(samples, w.started_at_ms, g.ended_at(w));
+        let mut samples = heart::tidy(samples, w.started_at_ms, g.ended_at(w));
+        if w.heart.is_some() {
+            samples = heart::join(g.load_heart(&id), samples);
+        }
         if samples.len() as u32 <= w.heart.as_ref().map_or(0, |h| h.readings) {
             return Ok(false);
         }
@@ -995,12 +1011,32 @@ impl Engine {
         Ok(true)
     }
 
+    /// Readings for the activity under way, from Evolve's app on the watch;
+    /// they're saved with it. Nothing happens without one.
+    pub fn add_heart(&self, samples: Vec<HeartSample>) -> Result<()> {
+        let mut g = self.lock();
+        let Some(s) = &g.session else { return Ok(()) };
+        let samples = heart::tidy(samples, s.started_at_ms, i64::MAX);
+        if samples.is_empty() {
+            return Ok(());
+        }
+        // The line ends come first, so one cut short by the app ending never joins onto the next.
+        let mut text = String::new();
+        for s in &samples {
+            text += "\n";
+            text += &serde_json::to_string(s)?;
+        }
+        fs::OpenOptions::new().create(true).append(true).open(g.session_heart_path())?.write_all(text.as_bytes())?;
+        g.heart.extend(samples);
+        Ok(())
+    }
+
     /// An activity's heart rate, if there is any.
     pub fn heart_detail(&self, id: String) -> Option<HeartDetail> {
         let g = self.lock();
         let w = g.db.workouts.iter().find(|w| w.id == id)?;
         w.heart.as_ref()?;
-        heart::detail(w, g.load_heart(&id), g.db.settings.max_heart_rate)
+        heart::detail(w, g.load_heart(&id), g.db.settings.max_heart_rate, &g.db.programs)
     }
 
     /// Every day's steps, oldest first.
@@ -1123,8 +1159,8 @@ impl Engine {
     }
 
     /// How many sets of glide `glide` are done on the left (or right) side.
-    pub fn set_glide_sets(&self, glide: u32, left: bool, sets: u32) -> Result<Session> {
-        self.change(|s| s.set_glide_sets(glide as usize, left, sets))
+    pub fn set_glide_sets(&self, glide: u32, left: bool, sets: u32, now_ms: i64) -> Result<Session> {
+        self.change(|s| s.set_glide_sets(glide as usize, left, sets, now_ms))
     }
 
     pub fn pause(&self, now_ms: i64) -> Result<Session> {
@@ -1370,6 +1406,7 @@ impl Engine {
                 program_name: t.program.as_ref().map(|p| p.name.clone()).unwrap_or_default(),
                 intervals_done: st.index.min(st.count),
                 intervals_total: st.count,
+                intervals: t.program.as_ref().map(|p| session::played(p, s.elapsed_ms(now_ms), |at| s.clock_at(at))).unwrap_or_default(),
             }
         });
         let breath = s.breath.as_ref().map(|b| {
@@ -1433,16 +1470,24 @@ impl Engine {
             let track = if w.kind.is_vehicle() { geo::simplify(&g.track, VEHICLE_THIN_M) } else { g.track.clone() };
             write_atomic(&path, &serde_json::to_vec(&track)?)?;
         }
+        let mut w = w;
+        let beats = heart::tidy(g.heart.clone(), w.started_at_ms, ended_at_ms);
+        if !beats.is_empty() {
+            write_atomic(&g.heart_path(&id), &serde_json::to_vec(&beats)?)?;
+            w.heart = heart::log(&beats);
+        }
         g.insert_workout(w);
         if let Err(e) = g.save() {
             // Still under way, to finish again: it mustn't be in the history too.
             g.db.workouts.retain(|w| w.id != id);
             g.db.routines = routines_before;
             let _ = fs::remove_file(g.track_path(&id));
+            let _ = fs::remove_file(g.heart_path(&id));
             return Err(e);
         }
         g.session = None;
         g.track.clear();
+        g.heart.clear();
         g.save_session()?;
         Ok(id)
     }
@@ -1451,6 +1496,7 @@ impl Engine {
         let mut g = self.lock();
         g.session = None;
         g.track.clear();
+        g.heart.clear();
         g.save_session()
     }
 

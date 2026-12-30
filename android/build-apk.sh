@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
-# Builds Evolve's APK: the Rust engine with cargo-ndk, its Kotlin bindings
-# with UniFFI, then the Compose app with Gradle.
+# Builds Evolve's APKs: the Rust engine with cargo-ndk, its Kotlin bindings
+# with UniFFI, then the Compose app and the watch's small one with Gradle.
 #
 #   android/build-apk.sh [debug|release]
 #
 # Needs ANDROID_HOME (SDK with platform 35 and build-tools 35), ANDROID_NDK_HOME,
 # the Rust target aarch64-linux-android, cargo-ndk, and Gradle 8.
 # The APK lands in android/app/build/outputs/apk/<type>/, named
-# Evolve-<version>-android-arm64.apk (Evolve-<version>-android-arm64-debug.apk for debug builds).
+# Evolve-<version>-android-arm64.apk (Evolve-<version>-android-arm64-debug.apk for debug builds), and the watch's in
+# android/wear/build/outputs/apk/<type>/, named Evolve-<version>-wear.apk.
 set -euo pipefail
 
 TYPE="${1:-release}"
@@ -47,4 +48,4 @@ cd "$HERE"
 TASK="assemble$(tr '[:lower:]' '[:upper:]' <<< "${TYPE:0:1}")${TYPE:1}"
 # Once more if the first try fails: Maven repositories have bad moments.
 "${GRADLE:-gradle}" --no-daemon "$TASK" || "${GRADLE:-gradle}" --no-daemon "$TASK"
-ls -l "app/build/outputs/apk/$TYPE"
+ls -l "app/build/outputs/apk/$TYPE" "wear/build/outputs/apk/$TYPE"

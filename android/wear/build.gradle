@@ -1,0 +1,68 @@
+// Evolve's app for a Wear OS watch: it reads the heart rate while an activity is under way on the
+// phone and sends it there. Nothing else, so it's small: plain Views, no Compose, no engine.
+plugins {
+    id "com.android.application"
+    id "org.jetbrains.kotlin.android"
+}
+
+// The version and the release key are the phone app's.
+evaluationDependsOn(":app")
+def phone = project(":app").android
+
+android {
+    namespace "io.github.singularity098.evolve.wear"
+    compileSdk 35
+    buildToolsVersion "35.0.0"
+
+    defaultConfig {
+        // The same id and the same key as on the phone: Google's link between the two only joins apps
+        // that have both the same.
+        applicationId "io.github.singularity098.evolve"
+        minSdk 30
+        // On purpose: from 31 on, an app may not start measuring when a message from the phone wakes it,
+        // only when it's opened, which is just what this is here to avoid. It isn't on the Play Store,
+        // which would want a newer one.
+        //noinspection ExpiredTargetSdkVersion
+        targetSdk 30
+        // Always 1. As it shares the phone app's id, opening this APK on the phone by mistake would put it
+        // in Evolve's place; Android refuses that as a step back from any numbered build. On the watch the
+        // same number still installs over itself.
+        versionCode 1
+        versionName phone.defaultConfig.versionName
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled true
+            proguardFiles getDefaultProguardFile("proguard-android-optimize.txt")
+            signingConfig phone.buildTypes.release.signingConfig
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    kotlinOptions {
+        jvmTarget = "17"
+    }
+
+    // What the two say to each other.
+    sourceSets.main.java.srcDirs += "../shared"
+
+    lint {
+        checkReleaseBuilds false
+    }
+
+    applicationVariants.all { variant ->
+        variant.outputs.all {
+            def type = variant.buildType.name == "release" ? "" : "-${variant.buildType.name}"
+            outputFileName = "Evolve-${variant.versionName}-wear${type}.apk"
+        }
+    }
+}
+
+dependencies {
+    implementation "com.google.android.gms:play-services-wearable:19.0.0"
+}

@@ -4,7 +4,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.withFrameMillis
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import io.github.singularity098.evolve.core.ClockChange
 import io.github.singularity098.evolve.core.Intensity
@@ -35,14 +34,6 @@ fun kindIcon(kind: WorkoutKind): ImageVector = when (kind) {
     WorkoutKind.BOAT -> EvolveIcons.Boat
     WorkoutKind.DRIVE -> EvolveIcons.Car
     WorkoutKind.PLANE -> EvolveIcons.Plane
-}
-
-fun intensityColor(i: Intensity): Color = when (i) {
-    Intensity.REST -> Color(0xFF8A94A8)
-    Intensity.EASY -> Color(0xFF5FD39A)
-    Intensity.MODERATE -> Color(0xFFF2D06B)
-    Intensity.HARD -> Color(0xFFFF9A4D)
-    Intensity.MAX -> Color(0xFFFF5468)
 }
 
 fun intensityLabel(i: Intensity): String = when (i) {

@@ -1,7 +1,7 @@
 name: Android
 
-# Tests the engine and builds the Android APK (arm64) on every push.
-# Download it from the run's "Artifacts" section on the Actions tab. A passing main
+# Tests the engine and builds the Android APK (arm64) and the watch's (Wear OS) on every push.
+# Download them from the run's "Artifacts" section on the Actions tab. A passing main
 # also replaces the rolling "dev" pre-release, and a v* tag becomes a release. Signed with the release key
 # kept in the repository's secrets (ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD,
 # ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD), so each APK installs over the last.
@@ -82,17 +82,29 @@ jobs:
           export EVOLVE_VERSION_CODE="$GITHUB_RUN_NUMBER"
           android/build-apk.sh release
           mkdir -p dist
-          cp android/app/build/outputs/apk/release/Evolve-*.apk dist/
-          echo "APK=$(basename dist/Evolve-*.apk)" >> "$GITHUB_ENV"
+          cp android/{app,wear}/build/outputs/apk/release/Evolve-*.apk dist/
+          echo "APK=$(basename dist/Evolve-*-android-arm64.apk)" >> "$GITHUB_ENV"
+          echo "WATCH_APK=$(basename dist/Evolve-*-wear.apk)" >> "$GITHUB_ENV"
 
-      - name: Check the signature
+      - name: Check the signatures
         run: |
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs "dist/$APK" | head -3
+          signer() { "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs "$1" | grep "SHA-256 digest" | sort -u; }
+          phone="$(signer "dist/$APK")"
+          echo "$phone"
+          # The phone and the watch only find each other when both apps have the same key
+          [ -n "$phone" ] && [ "$phone" = "$(signer "dist/$WATCH_APK")" ]
 
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ env.APK }}
           path: dist/${{ env.APK }}
+          if-no-files-found: error
+          compression-level: 0
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.WATCH_APK }}
+          path: dist/${{ env.WATCH_APK }}
           if-no-files-found: error
           compression-level: 0
 
@@ -121,4 +133,4 @@ jobs:
           export APP_VERSION
           mkdir dist
           cp artifacts/*/*.apk dist/
-          .github/scripts/publish-release.sh "Android (arm64)=dist/*.apk"
+          .github/scripts/publish-release.sh "Android (arm64)=dist/Evolve-*-android-arm64.apk" "Watch (Wear OS)=dist/Evolve-*-wear.apk"

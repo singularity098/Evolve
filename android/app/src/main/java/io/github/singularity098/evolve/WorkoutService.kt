@@ -43,9 +43,11 @@ import io.github.singularity098.evolve.core.Session
 import io.github.singularity098.evolve.core.TimerMode
 import io.github.singularity098.evolve.core.TrackPoint
 import io.github.singularity098.evolve.core.WorkoutKind
+import io.github.singularity098.evolve.core.flattenProgram
 import io.github.singularity098.evolve.core.formatDistance
 import io.github.singularity098.evolve.core.formatDuration
 import io.github.singularity098.evolve.core.formatWeight
+import io.github.singularity098.evolve.core.kindIsFitness
 import io.github.singularity098.evolve.core.formatNumber
 import io.github.singularity098.evolve.core.kindCountsSteps
 import io.github.singularity098.evolve.core.kindLabel
@@ -89,6 +91,8 @@ class WorkoutService : Service() {
         /** The phone is kept awake this long at a time, renewed well before it runs out. */
         private const val AWAKE_MS = 30 * 60_000L
         private const val AWAKE_AGAIN_MS = 10 * 60_000L
+        /** An interval's count-in is got ready this long before its end: the first tick is at 3 s. */
+        private const val COUNT_IN_MS = 4_000L
 
         fun start(context: Context) {
             try {
@@ -126,7 +130,8 @@ class WorkoutService : Service() {
     // What has been sounded already, so each cue plays once.
     private var restNotified: Long? = null
     private var lastInterval = -1
-    private var lastTickSecond = -1L
+    /** The interval whose end is being counted in, or was; -1 for none. */
+    private var countedIn = -1
     private var timerDone = false
     private var meditationDone = false
     private var lastBreathStep = -1
@@ -222,6 +227,7 @@ class WorkoutService : Service() {
         }
         if (withGps) startGps()
         if (kindCountsSteps(session.kind)) startSteps()
+        if (kindIsFitness(session.kind)) store.watch.start()
         if (!begun) {
             begun = true
             alreadyOver(session)
@@ -252,6 +258,7 @@ class WorkoutService : Service() {
         clearAlert()
         stopGps()
         stopSteps()
+        store.watch.stop()
         MapCache.forget()
         wakeLock?.let { if (it.isHeld) it.release() }
         wakeLock = null
@@ -447,22 +454,31 @@ class WorkoutService : Service() {
         }
         s.timer?.let { t ->
             val st = store.engine.timerStatus(now)
+            // Paused in the middle of a count: it's counted again after.
+            if (paused && countedIn != -1) {
+                countedIn = -1
+                tones.stopCountIn()
+            }
             if (st != null && !paused) {
                 val i = st.index.toInt()
-                if (lastInterval != -1 && i != lastInterval && !st.finished) {
-                    tones.go(st.intensity == Intensity.HARD || st.intensity == Intensity.MAX)
-                }
-                lastInterval = i
+                if (lastInterval != -1 && i != lastInterval && !st.finished && countedIn != lastInterval) tones.go(isHard(st.intensity))
                 if (t.mode != TimerMode.STOPWATCH && !st.finished) {
-                    val secLeft = (st.stepRemainingMs + 999) / 1000
-                    if (secLeft in 1..3 && secLeft != lastTickSecond) tones.tick()
-                    lastTickSecond = secLeft
+                    if (countedIn != i && st.stepRemainingMs <= COUNT_IN_MS) {
+                        countedIn = i
+                        val next = t.program?.let { flattenProgram(it).getOrNull(i + 1) }
+                        val ending = if (next == null) Tones.Ending.DONE else if (isHard(next.intensity)) Tones.Ending.HARD else Tones.Ending.EASY
+                        // As long as [now] is ago, too.
+                        val left = st.stepRemainingMs - (System.currentTimeMillis() - now)
+                        tones.countIn(SystemClock.elapsedRealtime() + left, st.stepTotalMs, ending)
+                    }
                     text += " · ${st.label} ${formatDuration(st.stepRemainingMs / 1000.0)}"
                 }
                 if (st.finished && !timerDone && t.mode != TimerMode.STOPWATCH) {
                     timerDone = true
-                    tones.done()
+                    if (countedIn != lastInterval || lastInterval == -1) tones.done()
                 }
+                // A countdown has just the one, and its index stays.
+                lastInterval = i
             }
         }
         s.meditation?.let { m ->
@@ -511,6 +527,7 @@ class WorkoutService : Service() {
             text += " · " + formatDistance(g.distanceM, store.settings.distanceUnit)
             if (g.steps > 0u) text += " · ${formatNumber(g.steps.toDouble(), 0u)} steps"
         }
+        store.watch.bpm()?.let { text += " · $it bpm" }
         if (paused) text = when {
             s.gps?.autoPaused == true -> "Paused (too fast) · "
             s.gps?.backAtStart == true -> "Paused (back at the start) · "
@@ -522,6 +539,8 @@ class WorkoutService : Service() {
             getSystemService(NotificationManager::class.java).notify(ID, notification(text))
         }
     }
+
+    private fun isHard(i: Intensity) = i == Intensity.HARD || i == Intensity.MAX
 
     /** A set circle tapped in the notification: done, as a tap on it in the app does (or undone). */
     private fun tapSet(ei: Int, si: Int) {

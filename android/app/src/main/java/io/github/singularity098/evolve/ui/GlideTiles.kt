@@ -32,7 +32,8 @@ internal class GlassTile {
     /**
      * [rods] of them, four numbers each, as the eye sees them (x right, y up, z towards it): in [a]
      * one end and the radius there; in [b] the way to the other end, and 1 over its length squared;
-     * in [c] how much wider that end is, the blend, 1 for the first of a group, and the part.
+     * in [c] how much wider that end is, the blend, 1 for the first of a group, and the part (with
+     * up to 0.4 more for how much of it the nerve serves).
      */
     var rods = 0
     val a = FloatArray(TILE_RODS * 4)
@@ -58,8 +59,8 @@ internal class GlassTiles {
 
     /**
      * Calls [draw] for each tile of a [w] x [h] picture of [body] that isn't empty, always with the
-     * same [GlassTile]. [nerve] is its points as the eye sees them (x, y, x, y …, in centimetres),
-     * and [glow] how far from it the light reaches.
+     * same [GlassTile]. [nerve] is its points as the eye sees them (x, y in centimetres, then 1 if
+     * it goes on to the next point or 0 where a branch ends), and [glow] how far from it the light reaches.
      */
     fun each(body: GlideBody, camera: GlideCamera, w: Int, h: Int, nerve: FloatArray, glow: Float, draw: (GlassTile) -> Unit) {
         val rods = body.groups.flatten()
@@ -128,8 +129,9 @@ internal class GlassTiles {
             }
             tile.nerveFrom = Int.MAX_VALUE
             tile.nerveTo = 0
-            for (i in 0 until nerve.size / 2 - 1) {
-                if (away(cx, cy, nerve[i * 2], nerve[i * 2 + 1], nerve[i * 2 + 2], nerve[i * 2 + 3]) < glow + corner) {
+            for (i in 0 until nerve.size / 3 - 1) {
+                val e = i * 3
+                if (nerve[e + 2] > 0f && away(cx, cy, nerve[e], nerve[e + 1], nerve[e + 3], nerve[e + 4]) < glow + corner) {
                     tile.nerveFrom = min(tile.nerveFrom, i)
                     tile.nerveTo = i + 1
                 }
@@ -163,7 +165,7 @@ internal class GlassTiles {
         tile.c[at] = r.rb - r.ra
         tile.c[at + 1] = r.blend
         tile.c[at + 2] = if (start) 1f else 0f
-        tile.c[at + 3] = r.part.ordinal.toFloat()
+        tile.c[at + 3] = r.part.ordinal + 0.4f * r.served
         // With room for the bulge where rods melt together.
         val room = max(r.ra, r.rb) + r.blend / 2 + EDGE
         tile.front = max(tile.front, max(ends[e + 2], ends[e + 5]) + room)

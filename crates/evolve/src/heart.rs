@@ -4,7 +4,8 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::model::Workout;
+use crate::model::{Intensity, TimerMode, TimerProgram, Workout};
+use crate::session::played;
 
 /// A reading stands until the next one, but no longer than this: a watch
 /// taken off for a while adds nothing to the average or the zones.
@@ -15,6 +16,8 @@ const SET_BEFORE_MS: i64 = 40_000;
 const SET_AFTER_MS: i64 = 30_000;
 /// How the heart settles is only told for this long at least.
 const SETTLES_MS: i64 = 3 * 60_000;
+/// Readings from two sources: one this near to a better source's adds nothing.
+const SAME_MS: i64 = 5_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
 pub struct HeartSample {
@@ -48,6 +51,20 @@ pub struct HeartZone {
     pub secs: f64,
 }
 
+/// Something that happened during an activity, to mark under its heart rate:
+/// a stretch of it (an interval, a breath hold), or a moment (a set done),
+/// which begins and ends at once.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct HeartMark {
+    pub from_ms: i64,
+    pub to_ms: i64,
+    pub label: String,
+    /// An interval's.
+    pub intensity: Option<Intensity>,
+    /// Marks of the same exercise, glide or round share one, counted from 0.
+    pub group: u32,
+}
+
 /// An activity's heart rate in full.
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct HeartDetail {
@@ -61,6 +78,69 @@ pub struct HeartDetail {
     pub last_third: Option<f64>,
     /// The peak around the end of each set, by exercise and set; None where there's no reading near.
     pub set_peaks: Vec<Vec<Option<u32>>>,
+    /// Its sets, intervals or breath holds, in order; empty where the times weren't kept.
+    pub marks: Vec<HeartMark>,
+}
+
+/// What an activity was made of, by the clock. `programs` are for one saved
+/// before its intervals' times were: they're worked out from the program if
+/// it's still the same length and there were no pauses to upset them.
+pub fn marks(w: &Workout, programs: &[TimerProgram]) -> Vec<HeartMark> {
+    let mut out = vec![];
+    for (group, e) in w.lifting.iter().flat_map(|l| &l.exercises).enumerate() {
+        for (i, s) in e.sets.iter().enumerate().filter(|(_, s)| s.done) {
+            if let Some(at) = s.done_at_ms {
+                let label = format!("{}, set {}", e.name, i + 1);
+                out.push(HeartMark { from_ms: at, to_ms: at, label, intensity: None, group: group as u32 });
+            }
+        }
+    }
+    if let Some(t) = w.timer.as_ref().filter(|t| t.mode == TimerMode::Program) {
+        let rebuilt = || {
+            let p = programs.iter().find(|p| p.name == t.program_name)?;
+            let elapsed = (w.duration_secs * 1000.0) as i64;
+            let whole = crate::session::flatten(p).len() as u32 == t.intervals_total;
+            let paused = w.ended_at_ms.is_some_and(|e| (e - w.started_at_ms - elapsed).abs() > 2000);
+            (whole && !paused && !w.manual).then(|| played(p, elapsed, |at| w.started_at_ms + at))
+        };
+        let intervals = if t.intervals.is_empty() { rebuilt().unwrap_or_default() } else { t.intervals.clone() };
+        for (i, s) in intervals.into_iter().enumerate() {
+            let label = if s.reps > 1 { format!("{}, round {} of {}", s.label, s.rep, s.reps) } else { s.label };
+            out.push(HeartMark { from_ms: s.from_ms, to_ms: s.to_ms, label, intensity: Some(s.intensity), group: i as u32 });
+        }
+    }
+    for (i, r) in w.breath.iter().flat_map(|b| &b.rounds).enumerate() {
+        if let Some(from) = r.hold_at_ms {
+            let to_ms = from + (r.hold_secs * 1000.0) as i64;
+            out.push(HeartMark { from_ms: from, to_ms, label: format!("Hold {}", i + 1), intensity: None, group: i as u32 });
+        }
+    }
+    for (group, g) in w.nerve.iter().flat_map(|n| &n.glides).enumerate() {
+        for (side, times) in [("left", &g.left_at_ms), ("right", &g.right_at_ms)] {
+            for (i, at) in times.iter().enumerate() {
+                let label = format!("{}, {side} set {}", g.name, i + 1);
+                out.push(HeartMark { from_ms: *at, to_ms: *at, label, intensity: None, group: group as u32 });
+            }
+        }
+    }
+    out.sort_by_key(|m| m.from_ms);
+    out
+}
+
+/// Two sources' readings as one (the watch app's own and Health Connect's):
+/// the fuller one, and the other's where it has none near.
+pub fn join(a: Vec<HeartSample>, b: Vec<HeartSample>) -> Vec<HeartSample> {
+    let (mut full, rest) = if b.len() > a.len() { (b, a) } else { (a, b) };
+    let extra: Vec<HeartSample> = rest
+        .into_iter()
+        .filter(|s| {
+            let i = full.partition_point(|x| x.t_ms < s.t_ms - SAME_MS);
+            full.get(i).is_none_or(|x| x.t_ms > s.t_ms + SAME_MS)
+        })
+        .collect();
+    full.extend(extra);
+    full.sort_by_key(|s| s.t_ms);
+    full
 }
 
 /// In order, one a moment, without the impossible, and only those in the time.
@@ -121,7 +201,7 @@ fn zones(samples: &[HeartSample], highest: u32) -> Vec<HeartZone> {
     out
 }
 
-pub fn detail(w: &Workout, samples: Vec<HeartSample>, highest: u32) -> Option<HeartDetail> {
+pub fn detail(w: &Workout, samples: Vec<HeartSample>, highest: u32, programs: &[TimerProgram]) -> Option<HeartDetail> {
     let (first, last) = (samples.first()?.t_ms, samples.last()?.t_ms);
     let every_secs = (samples.len() > 1).then(|| (last - first) as f64 / 1000.0 / (samples.len() - 1) as f64);
     let third = |n: i64| -> Option<f64> {
@@ -155,6 +235,7 @@ pub fn detail(w: &Workout, samples: Vec<HeartSample>, highest: u32) -> Option<He
         first_third: third(0),
         last_third: third(2),
         set_peaks,
+        marks: marks(w, programs),
         samples,
     })
 }

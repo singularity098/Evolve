@@ -221,6 +221,7 @@ private fun thickness(i: Intensity) = when (i) {
 fun ProgramRing(steps: List<FlatStep>, index: Int, left: () -> Float, finished: Boolean, modifier: Modifier, content: @Composable () -> Unit) {
     val track = MaterialTheme.colorScheme.surfaceContainerHighest
     val marker = MaterialTheme.colorScheme.onSurface
+    val look = LocalLook.current
     val total = remember(steps) { steps.sumOf { it.secs.toLong() }.coerceAtLeast(1) }
     Box(modifier, contentAlignment = Alignment.Center) {
         Canvas(Modifier.fillMaxSize()) {
@@ -232,7 +233,7 @@ fun ProgramRing(steps: List<FlatStep>, index: Int, left: () -> Float, finished: 
             var at = TOP
             steps.forEachIndexed { i, step ->
                 val sweep = usable * step.secs.toLong() / total
-                val colour = SolidColor(intensityColor(step.intensity))
+                val colour = SolidColor(look.intensity(step.intensity))
                 if (i == index && !finished) {
                     val filled = sweep * (1 - left().coerceIn(0f, 1f))
                     arc(colour, center, r, 26 * u, at, sweep, alpha = 0.2f)
@@ -247,7 +248,7 @@ fun ProgramRing(steps: List<FlatStep>, index: Int, left: () -> Float, finished: 
             if (!finished) {
                 drawCircle(track, 104 * u, style = Stroke(2 * u))
                 steps.getOrNull(index)?.let {
-                    arc(SolidColor(intensityColor(it.intensity)), center, 104 * u, 2 * u, TOP, 360f * left().coerceIn(0f, 1f), cap = StrokeCap.Round)
+                    arc(SolidColor(look.intensity(it.intensity)), center, 104 * u, 2 * u, TOP, 360f * left().coerceIn(0f, 1f), cap = StrokeCap.Round)
                 }
             }
         }

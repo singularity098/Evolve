@@ -36,9 +36,10 @@ private const val FADE_FROM = 0.74f
 /** The width for its height the views were framed for; a narrower one sees from further away. */
 private const val FRAMED = 300f / 190f
 
-/** Points along the nerve, and how many of them its glow is drawn by (every third). */
-internal const val NERVE_POINTS = 88
-private const val GLOW_POINTS = 30
+/** Points along the nerve and all its branches, and how many its glow is drawn by. */
+private const val NERVE_POINTS = 88
+private const val BRANCH_POINTS = 30
+private const val GLOW_POINTS = 60
 
 /** How far the nerve's glow reaches to each side, in widths of its line. */
 private const val GLOW_REACH = 4.5f
@@ -54,9 +55,9 @@ internal fun GlideCamera.place(p: Vec, size: Size): Offset {
 
 /**
  * A moment of a glide, ready to show: the body in [glass], with the nerve's glow in it, or null to
- * draw it in outline. [nerve] is its points on the canvas (x, y, x, y …).
+ * draw it in outline. [nerves] is each branch's points on the canvas (x, y, x, y …).
  */
-internal class GlideFrame(val t: Float, val body: GlideBody, val camera: GlideCamera, val nerve: FloatArray, val glass: ImageBitmap?)
+internal class GlideFrame(val t: Float, val body: GlideBody, val camera: GlideCamera, val nerves: List<FloatArray>, val glass: ImageBitmap?)
 
 /** The pictures one figure is drawn into, in turn, so the one on screen is never the one being drawn. */
 internal class GlassPictures {
@@ -132,31 +133,31 @@ internal class GlassRenderer {
         thread.executor.execute { GlassPace.opened() }
     }
 
-    /** Glide [id] at [t] seconds on a canvas of [w] x [h] pixels, the nerve's line [line] of them wide. */
-    suspend fun draw(id: String, t: Float, look: Look, w: Int, h: Int, line: Float, into: GlassPictures): GlideFrame =
+    /** Glide [id] (its hand or foot from [close] by, if so) at [t] seconds on a canvas of [w] x [h] pixels, the nerve's line [line] of them wide. */
+    suspend fun draw(id: String, close: Boolean, t: Float, look: Look, w: Int, h: Int, line: Float, into: GlassPictures): GlideFrame =
         withContext(thread) {
-            val body = glideBody(id, t)
-            val camera = glideCamera(id, t, max(1f, FRAMED * h / w))
-            val points = evenly(body.nerve, NERVE_POINTS)
+            val back = max(1f, FRAMED * h / w)
+            val whole = glideBody(id, t)
+            val body = if (close) glideClose(id, whole) else whole
+            val camera = if (close) closeCamera(id, whole, t, back) else glideCamera(id, t, back)
             val size = Size(w.toFloat(), h.toFloat())
-            val nerve = FloatArray(NERVE_POINTS * 2)
-            points.forEachIndexed { i, p ->
-                val at = camera.place(p, size)
-                nerve[i * 2] = at.x
-                nerve[i * 2 + 1] = at.y
+            val nerves = body.nerves.map { n ->
+                val points = evenly(n.points, if (body.nerves.size == 1) NERVE_POINTS else BRANCH_POINTS)
+                FloatArray(points.size * 2).also {
+                    points.forEachIndexed { i, p ->
+                        val at = camera.place(p, size)
+                        it[i * 2] = at.x
+                        it[i * 2 + 1] = at.y
+                    }
+                }
             }
-            GlideFrame(t, body, camera, nerve, glass(body, camera, points, look, w, h, line / camera.scale(size), into))
+            GlideFrame(t, body, camera, nerves, glass(body, camera, look, w, h, line / camera.scale(size), into))
         }
 
     /** The body and the glow round the nerve, whose line is [line] centimetres wide, or null if this phone can't. */
-    private fun glass(body: GlideBody, camera: GlideCamera, nerve: List<Vec>, look: Look, w: Int, h: Int, line: Float, into: GlassPictures): ImageBitmap? {
+    private fun glass(body: GlideBody, camera: GlideCamera, look: Look, w: Int, h: Int, line: Float, into: GlassPictures): ImageBitmap? {
         if (broken) return null
-        val glow = FloatArray(GLOW_POINTS * 2)
-        for (i in 0 until GLOW_POINTS) {
-            val d = nerve[i * 3] - camera.centre
-            glow[i * 2] = d dot camera.right
-            glow[i * 2 + 1] = d dot camera.up
-        }
+        val glow = nerveGlow(body, camera)
         // The system can take the graphics context away: once more with a new one before giving up.
         repeat(2) {
             try {
@@ -182,6 +183,20 @@ internal class GlassRenderer {
         }
         thread.close()
     }
+}
+
+/** The nerve and its branches as the shader and [GlassTiles] take them: x, y, and 1 if it goes on to the next point. */
+internal fun nerveGlow(body: GlideBody, camera: GlideCamera): FloatArray {
+    val each = (GLOW_POINTS / body.nerves.size).coerceAtMost(30)
+    val glow = FloatArray(GLOW_POINTS * 3)
+    var at = 0
+    for (n in body.nerves) evenly(n.points, each).forEachIndexed { i, p ->
+        val d = p - camera.centre
+        glow[at++] = d dot camera.right
+        glow[at++] = d dot camera.up
+        glow[at++] = if (i < each - 1) 1f else 0f
+    }
+    return glow
 }
 
 /** An OpenGL ES 3 context with nothing on screen, and the shader that draws the glass. */
@@ -297,8 +312,8 @@ private class GlassShader {
         GLES30.glUseProgram(program)
         GLES30.glUniform2f(place("size"), w.toFloat(), h.toFloat())
         GLES30.glUniform1f(place("halfHeight"), camera.half)
-        GLES30.glUniform1f(place("fades"), if (body.seated) 0f else 1f)
-        GLES30.glUniform2fv(place("nerve"), GLOW_POINTS, glow, 0)
+        GLES30.glUniform1f(place("fades"), if (body.fades) 1f else 0f)
+        GLES30.glUniform3fv(place("nerve"), GLOW_POINTS, glow, 0)
         GLES30.glUniform1f(place("line"), line)
         set("right", camera.right)
         set("up", camera.up)
@@ -343,7 +358,7 @@ private class GlassShader {
             precision highp float;
             precision highp int;
             uniform vec4 rodA[$TILE_RODS], rodB[$TILE_RODS], rodC[$TILE_RODS];
-            uniform vec2 nerve[$GLOW_POINTS];
+            uniform vec3 nerve[$GLOW_POINTS];
             uniform int rods;
             uniform bool seated;
             uniform vec2 depth, size;
@@ -392,18 +407,22 @@ private class GlassShader {
                 vec2 o = vec2(0.12, -0.12);
                 vec3 n = normalize(o.xyy * body(p + o.xyy) + o.yyx * body(p + o.yyx) + o.yxy * body(p + o.yxy) + o.xxx * body(p + o.xxx));
                 // Whose surface it is: the limb that glides (part 1), the chair (2) or the rest.
-                float near = 10000.0, total = 0.0, limb = 0.0, chair = 0.0;
+                float near = 10000.0, total = 0.0, limb = 0.0, chair = 0.0, served = 0.0;
                 for (int i = 0; i < rods; i++) near = min(near, rod(at(i), p));
                 for (int n = 0; n < rods; n++) {
                     int i = at(n);
                     float k = exp((near - rod(i, p)) * 5.0), part = rodC[i].w;
                     total += k;
-                    if (part > 1.5) chair += k; else if (part > 0.5) limb += k;
+                    if (part > 1.5) chair += k; else if (part > 0.5) { limb += k; served += k * (part - 1.0) * 2.5; }
                 }
-                if (seated && seat(p) < near - 0.05) { total = 1.0; limb = 0.0; chair = 1.0; }
+                if (seated && seat(p) < near - 0.05) { total = 1.0; limb = 0.0; chair = 1.0; served = 0.0; }
                 float edge = pow(1.0 - clamp(n.z, 0.0, 1.0), 1.55);
                 vec3 colour = mix(mix(paintC, paintB, 0.35), paintA, edge);
                 float a = (0.1 + 0.95 * edge) * (chair > total * 0.5 ? 0.35 : 1.0) * mix(0.72, 1.15, limb / total);
+                // What the nerve serves is lit through and through.
+                served /= total;
+                a += 0.34 * served * (1.0 - edge);
+                colour = mix(colour, mix(paintB, paintA, 0.5 + 0.5 * edge), 0.8 * served);
                 a = min(a, 1.0) * cover * fade;
                 return vec4(colour * a, a);
             }
@@ -416,7 +435,8 @@ private class GlassShader {
                 float d = 10000.0;
                 for (int n = lit.x; n < lit.y; n++) {
                     int i = clamp(n, 0, ${GLOW_POINTS - 2});
-                    vec2 v = q - nerve[i], w = nerve[i + 1] - nerve[i];
+                    if (nerve[i].z < 0.5) continue;
+                    vec2 v = q - nerve[i].xy, w = nerve[i + 1].xy - nerve[i].xy;
                     d = min(d, length(v - w * clamp(dot(v, w) / max(dot(w, w), 0.0001), 0.0, 1.0)));
                 }
                 // Three soft bands of light, one in another.
@@ -438,7 +458,7 @@ internal fun DrawScope.drawOutline(body: GlideBody, camera: GlideCamera, look: L
         outline(body, part, camera, rim, path)
         drawPath(path, Color.Black, alpha = inside, blendMode = BlendMode.DstOut)
     }
-    if (!body.seated) {
+    if (body.fades) {
         drawRect(
             Brush.verticalGradient(0f to Color.Transparent, 1f to Color.Black, startY = size.height * FADE_FROM, endY = size.height),
             blendMode = BlendMode.DstOut,
