@@ -277,8 +277,9 @@ second, as it happens, there's Evolve's own app for the watch:
 A small app (under half a megabyte) for a Wear OS 3 or later watch. It has nothing to start: when
 an activity begins on the phone, the phone wakes it, and it measures the heart
 rate until the activity ends, screen off and all, sending it over every two
-seconds. It's shown beside the time and in the notification, and kept with the
-activity. Out of the phone's reach the watch keeps what it measures (for up to
+seconds. It's shown under the time and in the notification, and kept with the
+activity. When there's none, the same line says why: no watch connected, no Evolve on the watch, or no
+readings (it may be off your wrist). Out of the phone's reach the watch keeps what it measures (for up to
 three hours) and passes it on when it's back. Measuring all the time takes more
 of the watch's battery, only during activities; car, plane and boat rides don't
 ask for it. *Settings → Sleep and heart rate* says whether the phone has found it.

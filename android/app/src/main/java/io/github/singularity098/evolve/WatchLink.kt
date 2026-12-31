@@ -30,11 +30,20 @@ class WatchLink(private val context: Context, private val store: Store) {
     companion object {
         /** The watch is asked again this often: it may have been out of reach, or its app stopped. */
         private const val ASK_EVERY_MS = 15_000L
-        /** With no watch in reach, looked for again this often. */
-        private const val LOOK_EVERY_MS = 30_000L
+        /** Which watches are in reach is looked at this often. */
+        private const val LOOK_EVERY_MS = 5_000L
         /** A heart rate older than this isn't shown as the current one. */
         private const val CURRENT_MS = 15_000L
+        /** The sensor gets this long to find the pulse before it's said that it hasn't. */
+        private const val SETTLE_MS = 20_000L
+        /** The watch says how it is at least every 10 seconds or so: silent for longer, its app isn't running. */
+        private const val SILENT_MS = 20_000L
     }
+
+    /** How the heart rate is coming along, for the activity's screen. */
+    enum class Status { LOOKING, NO_WATCH, NO_APP, STARTING, SILENT, NO_READINGS, NOT_ALLOWED, NO_SENSOR, REFUSED, LIVE }
+
+    private enum class Reach { UNKNOWN, NO_WATCH, NO_APP, APP }
 
     /** A heart rate, and when it was taken, by the time since the phone started. */
     class Beat(val bpm: Int, val at: Long)
@@ -48,25 +57,69 @@ class WatchLink(private val context: Context, private val store: Store) {
 
     private var job: Job? = null
     private var inbox = Inbox()
+    private var reach = Reach.UNKNOWN
+    // By the time since the phone started: when the watch's app came into reach, and last sent anything.
+    private var foundAt = 0L
+    private var heardAt = 0L
 
     /** The heart rate now, if the watch is sending it. */
     fun bpm(): Int? = _last.value?.takeIf { SystemClock.elapsedRealtime() - it.at < CURRENT_MS }?.bpm
 
+    fun status(): Status {
+        if (bpm() != null) return Status.LIVE
+        val now = SystemClock.elapsedRealtime()
+        return when (reach) {
+            Reach.UNKNOWN -> Status.LOOKING
+            Reach.NO_WATCH -> Status.NO_WATCH
+            Reach.NO_APP -> Status.NO_APP
+            Reach.APP -> {
+                val heard = heardAt >= foundAt && now - heardAt < SILENT_MS
+                val state = _state.value.takeIf { heard }
+                when {
+                    state == WatchState.NOT_ALLOWED -> Status.NOT_ALLOWED
+                    state == WatchState.NO_SENSOR -> Status.NO_SENSOR
+                    state == WatchState.REFUSED -> Status.REFUSED
+                    now - foundAt < SETTLE_MS -> Status.STARTING
+                    // Off the wrist some sensors say so, and others just stop.
+                    heard -> Status.NO_READINGS
+                    else -> Status.SILENT
+                }
+            }
+        }
+    }
+
     fun start() {
         if (job != null) return
         inbox = Inbox()
+        reach = Reach.UNKNOWN
+        heardAt = 0L
         _last.value = null
         job = store.scope.launch {
             try {
                 Wearable.getMessageClient(context).addListener(listener).await()
+                var askedAt = 0L
                 while (true) {
                     val watches = watches(CapabilityClient.FILTER_REACHABLE)
-                    for (w in watches) send(w.first, HeartWire.START)
-                    delay(if (watches.isEmpty()) LOOK_EVERY_MS else ASK_EVERY_MS)
+                    val now = SystemClock.elapsedRealtime()
+                    val found = when {
+                        watches.isNotEmpty() -> Reach.APP
+                        anyWatch() -> Reach.NO_APP
+                        else -> Reach.NO_WATCH
+                    }
+                    val back = found == Reach.APP && reach != Reach.APP
+                    if (back) foundAt = now
+                    reach = found
+                    if (back || now - askedAt >= ASK_EVERY_MS) {
+                        askedAt = now
+                        for (w in watches) send(w.first, HeartWire.START)
+                    }
+                    delay(LOOK_EVERY_MS)
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                // No Google Play services.
+                reach = Reach.NO_WATCH
                 Log.i("evolve", "no link to a watch here: ${e.message}")
             }
         }
@@ -95,6 +148,15 @@ class WatchLink(private val context: Context, private val store: Store) {
         emptyList()
     }
 
+    /** Whether any watch is connected, with Evolve on it or not. */
+    private suspend fun anyWatch(): Boolean = try {
+        Wearable.getNodeClient(context).connectedNodes.await().isNotEmpty()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        false
+    }
+
     private suspend fun send(watch: String, path: String, data: ByteArray = ByteArray(0)) {
         try {
             Wearable.getMessageClient(context).sendMessage(watch, path, data).await()
@@ -111,6 +173,7 @@ class WatchLink(private val context: Context, private val store: Store) {
         if (event.path != HeartWire.READINGS || job == null) return
         val r = Readings.decode(event.data) ?: return
         _state.value = r.state
+        heardAt = SystemClock.elapsedRealtime()
         val fresh = inbox.fresh(r)
         if (fresh.isNotEmpty()) {
             val now = System.currentTimeMillis()

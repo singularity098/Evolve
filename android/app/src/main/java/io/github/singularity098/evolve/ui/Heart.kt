@@ -1,5 +1,6 @@
 package io.github.singularity098.evolve.ui
 
+import android.os.SystemClock
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -26,11 +28,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.singularity098.evolve.SleepSync
 import io.github.singularity098.evolve.Store
 import io.github.singularity098.evolve.WatchData
+import io.github.singularity098.evolve.WatchLink
 import io.github.singularity098.evolve.core.HeartDetail
 import io.github.singularity098.evolve.core.Intensity
 import io.github.singularity098.evolve.core.Metric
@@ -43,6 +47,43 @@ import kotlin.math.roundToInt
 
 /** For these the heart is meant to settle: that's said, rather than the zones. */
 private val Calm = setOf(WorkoutKind.MEDITATION, WorkoutKind.BREATHING, WorkoutKind.NERVE_GLIDE)
+
+/** The heart rate now, in the bar of an activity under way, or in a few words why there's none. */
+@Composable
+fun HeartLine(store: Store, now: Long) {
+    val beat by store.watch.last.collectAsStateWithLifecycle()
+    // Looked at again each second, as it may stop.
+    val status = remember(beat, now / 1000) { store.watch.status() }
+    val live = status == WatchLink.Status.LIVE
+    val dim = MaterialTheme.colorScheme.onSurfaceVariant
+    Row(Modifier.padding(start = 68.dp, end = 16.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (live) PaintedIcon(EvolveIcons.Heart, Modifier.size(16.dp))
+        else Icon(EvolveIcons.Heart, null, Modifier.size(16.dp), tint = dim.copy(alpha = 0.5f))
+        Text(
+            when (status) {
+                WatchLink.Status.LIVE -> beat?.let { b ->
+                    val ago = (SystemClock.elapsedRealtime() - b.at) / 1000
+                    // They come every couple of seconds: only a late one says how old it is.
+                    "${b.bpm} bpm" + if (ago >= 5) " · ${ago}s ago" else ""
+                } ?: ""
+                WatchLink.Status.LOOKING -> "Looking for watch…"
+                WatchLink.Status.NO_WATCH -> "No watch connected"
+                WatchLink.Status.NO_APP -> "No Evolve on watch. Installed?"
+                WatchLink.Status.STARTING -> "Finding pulse…"
+                WatchLink.Status.SILENT -> "Watch app not answering"
+                WatchLink.Status.NO_READINGS -> "No readings. Watch on wrist?"
+                WatchLink.Status.NOT_ALLOWED -> "Allow heart rate in watch app"
+                WatchLink.Status.NO_SENSOR -> "No heart sensor on watch"
+                WatchLink.Status.REFUSED -> "Open Evolve on watch"
+            },
+            Modifier.padding(start = 6.dp),
+            style = MaterialTheme.typography.bodySmall,
+            color = if (live) MaterialTheme.colorScheme.onSurface else dim,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
 
 /** An activity's heart rate, or, soon after it, that it's still to come from the watch. */
 @Composable

@@ -99,6 +99,7 @@ import io.github.singularity098.evolve.core.formatElevation
 import io.github.singularity098.evolve.core.formatPaceNow
 import io.github.singularity098.evolve.core.formatSpeedNow
 import io.github.singularity098.evolve.core.speedStaleMs
+import io.github.singularity098.evolve.core.kindIsFitness
 import io.github.singularity098.evolve.core.kindLabel
 import io.github.singularity098.evolve.core.kindUsesGps
 import io.github.singularity098.evolve.core.kindUsesSpeed
@@ -127,48 +128,49 @@ fun InProgressScreen(store: Store, session: Session) {
 fun elapsedMs(s: Session, now: Long): Long =
     (now - s.startedAtMs - s.pausedMs - (s.pausedAtMs?.let { now - it } ?: 0)).coerceAtLeast(0)
 
-/** The title row every workout has: what it is, the time, screen-on, pause, finish. */
+/** The title row every workout has: what it is, the time, screen-on, pause, finish; and the heart rate under it. */
 @Composable
 private fun WorkoutBar(store: Store, session: Session, now: Long, onFinish: () -> Unit, canPause: Boolean = true, modifier: Modifier = Modifier) {
     val paused = session.pausedAtMs != null
-    Row(
-        modifier
-            .fillMaxWidth()
-            .padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        IconBadge(kindIcon(session.kind), 40.dp)
-        Column(Modifier.padding(start = 12.dp).weight(1f)) {
-            val paced = session.breath?.mode?.takeIf { it != BreathMode.HOLDS }
-            Text(paced?.let { breathModeLabel(it) } ?: kindLabel(session.kind), style = MaterialTheme.typography.titleMedium)
-            // The heart rate, while a watch is sending it; looked at again each second or so, as it may stop.
-            val beat by store.watch.last.collectAsStateWithLifecycle()
-            val bpm = remember(beat, now / 1000) { store.watch.bpm() }
-            Text(
-                (if (paused) "Paused · " else "") + stopwatch(elapsedMs(session, now)) + (bpm?.let { " · $it bpm" } ?: ""),
-                style = MaterialTheme.typography.bodyMedium,
-                color = if (paused) LocalLook.current.accent else MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        IconToggleButton(
-            checked = session.keepScreenOn,
-            onCheckedChange = { on ->
-                store.live { setSessionScreenOn(on) }
-                store.say(if (on) "The screen stays on" else "The screen may turn off")
-            },
+    val heart = remember(session.kind) { kindIsFitness(session.kind) }
+    Column(modifier) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = if (heart) 0.dp else 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (session.keepScreenOn) PaintedIcon(EvolveIcons.Sun, Modifier.size(24.dp), "Keep the screen on")
-            else Icon(EvolveIcons.Sun, "Keep the screen on", Modifier.size(24.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f))
-        }
-        if (canPause) {
-            IconButton(onClick = {
-                val t = System.currentTimeMillis()
-                store.live { if (paused) resume(t) else pause(t) }
-            }) {
-                Icon(if (paused) EvolveIcons.Play else EvolveIcons.Pause, if (paused) "Resume" else "Pause")
+            IconBadge(kindIcon(session.kind), 40.dp)
+            Column(Modifier.padding(start = 12.dp).weight(1f)) {
+                val paced = session.breath?.mode?.takeIf { it != BreathMode.HOLDS }
+                Text(paced?.let { breathModeLabel(it) } ?: kindLabel(session.kind), style = MaterialTheme.typography.titleMedium)
+                Text(
+                    (if (paused) "Paused · " else "") + stopwatch(elapsedMs(session, now)),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (paused) LocalLook.current.accent else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
+            IconToggleButton(
+                checked = session.keepScreenOn,
+                onCheckedChange = { on ->
+                    store.live { setSessionScreenOn(on) }
+                    store.say(if (on) "The screen stays on" else "The screen may turn off")
+                },
+            ) {
+                if (session.keepScreenOn) PaintedIcon(EvolveIcons.Sun, Modifier.size(24.dp), "Keep the screen on")
+                else Icon(EvolveIcons.Sun, "Keep the screen on", Modifier.size(24.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f))
+            }
+            if (canPause) {
+                IconButton(onClick = {
+                    val t = System.currentTimeMillis()
+                    store.live { if (paused) resume(t) else pause(t) }
+                }) {
+                    Icon(if (paused) EvolveIcons.Play else EvolveIcons.Pause, if (paused) "Resume" else "Pause")
+                }
+            }
+            FilledTonalButton(onClick = onFinish, contentPadding = PaddingValues(horizontal = 14.dp)) { Text("Finish") }
         }
-        FilledTonalButton(onClick = onFinish, contentPadding = PaddingValues(horizontal = 14.dp)) { Text("Finish") }
+        if (heart) HeartLine(store, now)
     }
 }
 
