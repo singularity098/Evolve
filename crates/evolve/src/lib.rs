@@ -27,6 +27,7 @@ pub mod geo;
 pub mod glides;
 pub mod heart;
 pub mod model;
+pub mod ride;
 pub mod seed;
 pub mod overview;
 pub mod session;
@@ -38,6 +39,7 @@ pub use heart::{HeartDetail, HeartLog, HeartMark, HeartSample, HeartSpan, HeartZ
 pub use model::*;
 pub use session::*;
 pub use overview::{GraphCard, GraphGroup};
+pub use ride::{RideCompare, RideEstimate};
 pub use sleep::{SleepAverage, SleepAverages, SleepNight, SleepPeriod, SleepScore, SleepScorePart, SleepSession, SleepSpan, SleepStage, SleepStageKind};
 pub use stats::*;
 
@@ -922,6 +924,7 @@ impl Engine {
             nerve: None,
             ended_at_ms: None,
             heart: None,
+            effort: None,
         });
         g.save()?;
         Ok(id)
@@ -956,6 +959,7 @@ impl Engine {
             nerve: None,
             ended_at_ms: None,
             heart: None,
+            effort: None,
         });
         g.save()?;
         Ok(id)
@@ -1036,7 +1040,47 @@ impl Engine {
         let g = self.lock();
         let w = g.db.workouts.iter().find(|w| w.id == id)?;
         w.heart.as_ref()?;
-        heart::detail(w, g.load_heart(&id), g.db.settings.max_heart_rate, &g.db.programs)
+        heart::detail(w, g.load_heart(&id), &g.db.settings, &g.db.programs)
+    }
+
+    // ----------------------------------------------------- stationary bike
+
+    /// About what a stationary bike ride burned and how far it would have gone; None for anything else.
+    pub fn ride_estimate(&self, id: String) -> Option<RideEstimate> {
+        let g = self.lock();
+        let w = g.db.workouts.iter().find(|w| w.id == id && w.kind == WorkoutKind::StationaryBike)?;
+        let weight = ride::weight_at(&g.db.body_weights, w.started_at_ms);
+        Some(ride::estimate(ride::parts(w, &g.db.programs), w.duration_secs, w.effort.unwrap_or(Intensity::Easy), weight))
+    }
+
+    /// The same for an interval program ridden to its end.
+    pub fn program_estimate(&self, program: TimerProgram, now_ms: i64) -> RideEstimate {
+        let parts = flatten(&program).iter().map(|s| (s.intensity, s.secs as f64)).collect();
+        let g = self.lock();
+        ride::estimate(Some(parts), 0.0, Intensity::Easy, ride::weight_at(&g.db.body_weights, now_ms))
+    }
+
+    /// And for the ride under way, so far.
+    pub fn session_estimate(&self, now_ms: i64) -> Option<RideEstimate> {
+        let g = self.lock();
+        let s = g.session.as_ref().filter(|s| s.kind == WorkoutKind::StationaryBike)?;
+        let t = s.timer.as_ref()?;
+        let mut elapsed = s.elapsed_ms(now_ms);
+        if t.mode == TimerMode::Countdown {
+            elapsed = elapsed.min(t.countdown_secs as i64 * 1000);
+        }
+        let parts = t.program.as_ref().filter(|_| t.mode == TimerMode::Program);
+        let parts = parts.map(|p| session::played(p, elapsed, |at| at).iter().map(|s| (s.intensity, s.secs)).collect());
+        Some(ride::estimate(parts, elapsed as f64 / 1000.0, Intensity::Easy, ride::weight_at(&g.db.body_weights, now_ms)))
+    }
+
+    /// How hard a ride without intervals was.
+    pub fn set_ride_effort(&self, id: String, effort: Intensity) -> Result<()> {
+        let mut g = self.lock();
+        if let Some(w) = g.db.workouts.iter_mut().find(|w| w.id == id) {
+            w.effort = Some(effort);
+        }
+        g.save()
     }
 
     /// Every day's steps, oldest first.
@@ -1441,6 +1485,7 @@ impl Engine {
             nerve,
             ended_at_ms: Some(ended_at_ms),
             heart: None,
+            effort: None,
         };
         let routines_before = g.db.routines.clone();
         if update_routine {

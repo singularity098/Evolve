@@ -823,7 +823,7 @@ pub fn played(program: &TimerProgram, elapsed_ms: i64, clock: impl Fn(i64) -> i6
         if to <= at {
             break;
         }
-        out.push(IntervalLog { label: s.label, intensity: s.intensity, rep: s.rep, reps: s.reps, from_ms: clock(at), to_ms: clock(to) });
+        out.push(IntervalLog { label: s.label, intensity: s.intensity, rep: s.rep, reps: s.reps, from_ms: clock(at), to_ms: clock(to), secs: (to - at) as f64 / 1000.0 });
         at = to;
     }
     out

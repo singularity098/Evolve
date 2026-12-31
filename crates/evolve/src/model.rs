@@ -501,6 +501,9 @@ pub struct IntervalLog {
     pub reps: u32,
     pub from_ms: i64,
     pub to_ms: i64,
+    /// How long it was played for, without the pauses. 0 in those saved before this was kept.
+    #[serde(default)]
+    pub secs: f64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, uniffi::Record)]
@@ -656,6 +659,9 @@ pub struct Workout {
     /// The heart rate during it, from a watch.
     #[serde(default)]
     pub heart: Option<crate::heart::HeartLog>,
+    /// How hard a stationary bike ride without intervals was, once it's been said.
+    #[serde(default)]
+    pub effort: Option<Intensity>,
 }
 
 impl Workout {

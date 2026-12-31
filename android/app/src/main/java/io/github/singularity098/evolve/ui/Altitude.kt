@@ -52,8 +52,11 @@ fun AltitudeChart(track: List<TrackPoint>, unit: DistanceUnit, modifier: Modifie
 /** A value at a time; the line isn't joined from one [seg] to the next. */
 data class TimePoint(val tMs: Long, val value: Double, val seg: UInt = 0u)
 
-/** Something to mark under a chart: a stretch of the time, or a moment ([fromMs] and [toMs] the same). */
-data class TimeMark(val fromMs: Long, val toMs: Long, val label: String, val color: Color)
+/**
+ * Something to mark under a chart: a stretch of the time, or a moment ([fromMs] and [toMs] the same).
+ * A stretch also shades the chart above it, by [shade] (0 to 1).
+ */
+data class TimeMark(val fromMs: Long, val toMs: Long, val label: String, val color: Color, val shade: Float = 0f)
 
 /**
  * Something over an activity's time. The scale starts at zero (or below it)
@@ -125,6 +128,11 @@ fun TimeChart(
                 val wide = (xOf(m.toMs, w) - x).let { maxOf(it - 1.5.dp.toPx(), it * 0.6f, 1f) }
                 val tall = 8.dp.toPx()
                 val round = minOf(2.dp.toPx(), wide / 2)
+                if (m.shade > 0f) {
+                    drawRect(m.color.copy(alpha = m.shade), Offset(x, 16f), Size(wide, base - 16f))
+                    // Its beginning, as a set's moment has: a short one would be lost otherwise.
+                    drawLine(m.color.copy(alpha = 0.45f), Offset(x, 16f), Offset(x, base), 1.dp.toPx())
+                }
                 drawRoundRect(m.color, Offset(x, middle - tall / 2), Size(wide, tall), CornerRadius(round, round))
             } else {
                 drawLine(m.color.copy(alpha = 0.22f), Offset(x, 16f), Offset(x, base), 1.dp.toPx())

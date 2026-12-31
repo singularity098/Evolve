@@ -384,6 +384,7 @@ private fun WorkoutDetail(
                 }
             }
             HeartPanel(store, w, heart)
+            if (w.kind == WorkoutKind.STATIONARY_BIKE) RidePanel(store, w)
             w.lifting?.let { l ->
                 l.exercises.forEachIndexed { ei, e ->
                     Panel(Modifier.fillMaxWidth()) {

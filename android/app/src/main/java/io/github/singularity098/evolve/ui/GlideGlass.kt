@@ -33,9 +33,6 @@ import kotlin.math.max
 /** Where the standing figures, cut off below the waist, start to fade (a share of the height). */
 private const val FADE_FROM = 0.74f
 
-/** The width for its height the views were framed for; a narrower one sees from further away. */
-private const val FRAMED = 300f / 190f
-
 /** Points along the nerve and all its branches, and how many its glow is drawn by. */
 private const val NERVE_POINTS = 88
 private const val BRANCH_POINTS = 30
@@ -136,10 +133,10 @@ internal class GlassRenderer {
     /** Glide [id] (its hand or foot from [close] by, if so) at [t] seconds on a canvas of [w] x [h] pixels, the nerve's line [line] of them wide. */
     suspend fun draw(id: String, close: Boolean, t: Float, look: Look, w: Int, h: Int, line: Float, into: GlassPictures): GlideFrame =
         withContext(thread) {
-            val back = max(1f, FRAMED * h / w)
+            val aspect = w.toFloat() / h
             val whole = glideBody(id, t)
             val body = if (close) glideClose(id, whole) else whole
-            val camera = if (close) closeCamera(id, whole, t, back) else glideCamera(id, t, back)
+            val camera = if (close) closeCamera(id, whole, t, aspect) else glideCamera(id, t, aspect)
             val size = Size(w.toFloat(), h.toFloat())
             val nerves = body.nerves.map { n ->
                 val points = evenly(n.points, if (body.nerves.size == 1) NERVE_POINTS else BRANCH_POINTS)

@@ -170,7 +170,11 @@ on a GPS activity's map, which takes the drag for itself):
   The ring is the whole program: each interval round it to scale in its
   intensity's colour (from the theme's own calm one, blue in Lotus, to red), thicker the harder it is, the current one swollen and
   filling smoothly at the screen's frame rate. The next three intervals are
-  listed below.
+  listed below. What the ride burns and how far it would have gone on a flat road
+  are estimated as you go, and in the history set beside the same time ridden
+  easily or moderately: from how hard each interval is (METs, after the
+  Compendium of Physical Activities) and your latest weigh-in. For a ride without intervals, say
+  how hard it was. They're rough, and stay out of the totals and graphs.
 * **Meditation.** A quiet countdown, a fine ring round a lotus that slowly
   opens and closes, with a singing bowl at the end; or enter a session done
   elsewhere afterwards.
@@ -194,7 +198,7 @@ on a GPS activity's map, which takes the drag for itself):
   it's given slack at the other, so it slides without being stretched). The
   ulnar one's arm movement, speed and limits are from an NHS leaflet. Each
   glide has a moving figure showing it (a body of glass with the nerve lit
-  inside, sliding as it does), and under it the hand or foot from close by: how
+  inside, sliding as it does), and beside it the hand or foot from close by: how
   it's held and turns, where the nerve's branches run, and, lit, the fingers and
   the side it serves; then where to start and what to do, and set
   buttons for the left and right sides: two sets of eight slow reps a side
@@ -255,8 +259,10 @@ the first third to the last; the rest the time in each zone, once your highest
 heart rate is set in Settings (the zones are tenths of it, from half up).
 
 Under the chart are marks for what you were doing: a dot for each set done, a
-bar for each interval (in its intensity's colour) or breath hold. Tap the chart
-to see which. (Bike rides from before the marks were kept have them if the
+bar for each interval (in its intensity's colour) or breath hold, with the hard
+intervals and the holds shaded up through the chart. Tap the chart
+to see which. (Breath holds from before the marks were kept are placed about
+where they were, from how long everything took. Bike rides from before the marks were kept have them if the
 program still has as many intervals and the ride wasn't paused.)
 
 Health Connect's isn't live. The watch passes its readings to its own app, that app to

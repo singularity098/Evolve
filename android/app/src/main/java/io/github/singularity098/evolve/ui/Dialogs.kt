@@ -180,7 +180,8 @@ fun StartSheet(store: Store, kind: WorkoutKind, onManual: () -> Unit, onClose: (
                             headlineContent = { Text(p.name) },
                             supportingContent = {
                                 val n = p.blocks.sumOf { b -> b.repeats.toInt().coerceAtLeast(1) * b.intervals.size }
-                                Text("${formatDuration(programTotalSecs(p).toDouble())} · $n intervals")
+                                val burn = remember(p) { store.engine.programEstimate(p, System.currentTimeMillis()).kcal }
+                                Text("${formatDuration(programTotalSecs(p).toDouble())} · $n intervals · ${kcalText(burn)}")
                             },
                         )
                     }

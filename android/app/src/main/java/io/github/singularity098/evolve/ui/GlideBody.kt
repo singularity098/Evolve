@@ -53,11 +53,11 @@ internal class LimbEnd(val upper: Vec, val joint: Vec, val fingers: Vec, val pal
  * A posed body. The rods are in [groups] that melt together within each group only, so a hand
  * near the face doesn't. The nerve of the whole body runs from the neck (or the low back) to the
  * fingers (or the sole), and [reach] is how far through the glide it is, 0 to 1. It [fades] out
- * towards the bottom where the figure is cut off, and [labels] name a few places.
+ * towards the bottom where the figure is cut off.
  */
 internal class GlideBody(
     val groups: List<List<Rod>>, val nerves: List<Nerve>, val seated: Boolean, val fades: Boolean, val reach: Float,
-    val end: LimbEnd, val labels: List<Pair<String, Vec>> = emptyList(),
+    val end: LimbEnd,
 )
 
 /** All that moves repeats in this many seconds (a glide is 4, the slow turn of the view 14). */
@@ -93,18 +93,31 @@ internal class GlideCamera(val centre: Vec, val half: Float, yaw: Float, pitch: 
 }
 
 /**
- * The view of glide [id] at [t] seconds, turning slowly a little to each side so the depth shows.
- * [back] is how many times further away than usual to see it from.
+ * A view of [centre] that has room for [wide] centimetres to each side and [tall] above and below, on
+ * a canvas [aspect] as wide as it's high. The middle is [side] to the right of [centre], and [top],
+ * if given, is how far above it the picture ends: any height to spare is below.
  */
-internal fun glideCamera(id: String, t: Float, back: Float = 1f): GlideCamera {
+internal fun framed(
+    centre: Vec, yaw: Float, pitch: Float, aspect: Float, wide: Float, tall: Float, side: Float = 0f, top: Float? = null,
+): GlideCamera {
+    val half = max(tall, wide / aspect)
+    val c = GlideCamera(centre, half, yaw, pitch)
+    return GlideCamera(centre + c.right * side + c.up * (if (top != null) top - half else 0f), half, yaw, pitch)
+}
+
+/**
+ * The view of glide [id] at [t] seconds, turning slowly a little to each side so the depth shows, on
+ * a canvas [aspect] as wide as it's high. All of the glide just fits across it.
+ */
+internal fun glideCamera(id: String, t: Float, aspect: Float): GlideCamera {
     val sway = 7f * sin(t * 2 * PI.toFloat() / 14f)
-    fun see(yaw: Float, pitch: Float, half: Float, x: Float, y: Float, z: Float) =
-        GlideCamera(Vec(x, y, z), half * back, rad(yaw + sway), rad(pitch))
+    fun see(yaw: Float, pitch: Float, centre: Vec, wide: Float, tall: Float, side: Float, top: Float) =
+        framed(centre, rad(yaw + sway), rad(pitch), aspect, wide, tall, side, top)
     return when (id) {
-        "median" -> see(14f, 4f, 42f, 28f, 39f, 0f)
-        "ulnar" -> see(14f, 3f, 50f, 27f, 47f, 0f)
-        "radial" -> see(42f, 5f, 57f, 4f, 24f, 0f)
-        else -> see(-70f, 6f, 66f, 0f, 15f, 24f)
+        "median" -> see(14f, 4f, Vec(28f, 39f, 0f), 58f, 42f, 1.6f, 45f)
+        "ulnar" -> see(14f, 3f, Vec(27f, 47f, 0f), 58f, 50f, 3.2f, 48f)
+        "radial" -> see(42f, 5f, Vec(4f, 24f, 0f), 36f, 57f, 7.8f, 57f)
+        else -> see(-70f, 6f, Vec(0f, 15f, 24f), 58f, 71f, 8f, 66f)
     }
 }
 
@@ -153,14 +166,14 @@ private fun Builder.hand(
         tip
     }
     if (ok) {
-        val centre = at(8.6f, 5.4f, 2.4f)
-        val ring = List(7) { i ->
-            val q = -2.5f + i * 5f / 6f
-            centre + d * (cos(q) * 2.9f) + s * (sin(q) * 2.9f)
-        }
-        rod(group, at(7.2f, 3f, 0.3f), ring[0], 1.2f, 1f, part, 0.6f)
-        rod(group, at(2.2f, 3f, 0.6f), ring[6], 1.5f, 1f, part, 0.8f)
-        for (i in 0 until 6) rod(group, ring[i], ring[i + 1], 1f, 1f, part, 0.4f)
+        val first = okFinger(at)
+        rod(group, first.root, first.first, 1.12f, 1f, part, 0.5f)
+        rod(group, first.first, first.second, 1f, 0.95f, part, 0.3f)
+        rod(group, first.second, first.tip, 0.95f, 0.85f, part, 0.3f)
+        val thumb = okThumb(at)
+        rod(group, thumb.root, thumb.first, 1.6f, 1.2f, part, 0.8f)
+        rod(group, thumb.first, thumb.second, 1.15f, 1.05f, part, 0.4f)
+        rod(group, thumb.second, thumb.tip, 1.05f, 0.9f, part, 0.3f)
     } else {
         rod(group, at(2.4f, 2.8f, 0.4f), at(5.6f, 5.2f, 1f), 1.5f, 1.2f, part, 0.8f)
         rod(group, at(5.6f, 5.2f, 1f), at(9f, 5.6f, 1.6f), 1.15f, 0.9f, part, 0.4f)
@@ -272,7 +285,7 @@ internal fun glideBody(id: String, t: Float): GlideBody {
                 val facing = Vec(0.12f, 0f, -1f)
                 val n = (facing - d * (facing dot d)).unit()
                 val eye = Vec(3.6f, 9.4f, 10.4f)
-                val atFace = head(eye - d * 8.6f - (n cross d) * 5.4f - n * 2.4f)
+                val atFace = head(eye - d * 8.6f - (n cross d) * 5.4f - n * 3f)
                 val bent = joint(shoulder, atFace, 28f, 25f, Vec(1f, 0.55f, 0.05f))
                 val upper = (bent - shoulder).unit()
                 val along = turn(d, 1f)

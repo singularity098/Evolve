@@ -32,6 +32,7 @@ import io.github.singularity098.evolve.SleepSync
 import io.github.singularity098.evolve.Store
 import io.github.singularity098.evolve.WatchData
 import io.github.singularity098.evolve.core.HeartDetail
+import io.github.singularity098.evolve.core.Intensity
 import io.github.singularity098.evolve.core.Metric
 import io.github.singularity098.evolve.core.Workout
 import io.github.singularity098.evolve.core.WorkoutKind
@@ -85,7 +86,14 @@ fun HeartPanel(store: Store, w: Workout, detail: HeartDetail?) {
                     detail.marks.map { m ->
                         // Exercises (and glides) next to each other take turns with the theme's colours.
                         val color = m.intensity?.let { look.intensity(it) } ?: if (m.group % 2u == 0u) look.paintA else look.paintC
-                        TimeMark(m.fromMs, m.toMs, m.label, color)
+                        // What the heart answers to stands out: the hard intervals, and the holds.
+                        val shade = when (m.intensity) {
+                            null, Intensity.HARD -> 0.2f
+                            Intensity.MAX -> 0.3f
+                            Intensity.MODERATE -> 0.08f
+                            else -> 0f
+                        }
+                        TimeMark(m.fromMs, m.toMs, m.label, color, shade)
                     }
                 }
                 TimeChart(points, Modifier.fillMaxWidth().height(if (marks.isEmpty()) 180.dp else 200.dp), fromZero = false, marks = marks) { "${it.roundToInt()} bpm" }
@@ -114,8 +122,9 @@ private fun marksText(w: Workout, d: HeartDetail): String? = when {
     d.marks.isEmpty() -> null
     w.lifting != null -> "Each dot is a set done, a new colour for each exercise. Tap the chart to see which."
     w.nerve != null -> "Each dot is a set done, a new colour for each glide. Tap the chart to see which."
-    w.breath != null -> "Each bar is a breath hold. Tap the chart to see which."
-    else -> "The bars are the intervals, by how hard they were. Tap the chart to see which."
+    w.breath != null -> "The shaded stretches are the breath holds" +
+        (if (d.marksAbout) ", about where they were: this was saved before their exact times were kept." else ".") + " Tap the chart to see which."
+    else -> "The hard intervals are shaded, and the bars are all of them by how hard they were. Tap the chart to see which."
 }
 
 private fun readingsText(d: HeartDetail): String {

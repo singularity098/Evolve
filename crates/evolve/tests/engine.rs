@@ -1647,3 +1647,75 @@ fn days_and_weeks_keep_to_the_clock_over_daylight_saving() {
     let s = e.period_summary(sunday - 24 * HOUR, sunday + 24 * HOUR, clock);
     assert_eq!((s.active_days, s.longest_streak_days), (2, 2));
 }
+
+#[test]
+fn a_ride_is_estimated_from_its_intervals_and_the_weight() {
+    let (_d, e) = engine();
+    let ride = |mode, program: Option<&str>, at: i64, mins: i64| {
+        e.start_timer(WorkoutKind::StationaryBike, mode, program.map(Into::into), 0, at).unwrap();
+        e.finish_session(at + mins * MINUTE, "".into(), "".into(), None, false).unwrap()
+    };
+    // An hour at an easy 4 METs is 4 kcal a kilogram, and 16 km.
+    let id = ride(TimerMode::Stopwatch, None, HOUR, 60);
+    let r = e.ride_estimate(id.clone()).unwrap();
+    assert!(!r.weighed && !r.by_interval);
+    assert!((r.kcal - 300.0).abs() < 0.1 && (r.distance_m - 16_000.0).abs() < 1.0, "{r:?}");
+    e.add_body_weight(9 * HOUR, 90.0, "".into()).unwrap();
+    e.add_body_weight(0, 80.0, "".into()).unwrap();
+    let r = e.ride_estimate(id.clone()).unwrap();
+    assert!(r.weighed && (r.kcal - 320.0).abs() < 0.1, "the weight of the time: {r:?}");
+    e.set_ride_effort(id.clone(), Intensity::Moderate).unwrap();
+    let r = e.ride_estimate(id).unwrap();
+    assert!((r.kcal - 544.0).abs() < 0.1 && r.others.iter().any(|o| o.label.starts_with("Easy") && (o.kcal - 320.0).abs() < 0.1));
+
+    // The sprints: 10 s ready, 5 × (20 s all out, 2 min easy) between 5 min easy, a minute's pause in it.
+    e.start_timer(WorkoutKind::StationaryBike, TimerMode::Program, Some("hiit".into()), 0, 3 * HOUR).unwrap();
+    e.pause(3 * HOUR + 315_000).unwrap();
+    e.resume(3 * HOUR + 375_000).unwrap();
+    let live = e.session_estimate(4 * HOUR).unwrap();
+    let id = e.finish_session(4 * HOUR, "".into(), "".into(), None, false).unwrap();
+    let r = e.ride_estimate(id.clone()).unwrap();
+    let kcal = 80.0 * (10.0 * 1.5 + 100.0 * 14.0 + 1200.0 * 4.0) / 3600.0;
+    assert!((r.kcal - kcal).abs() < 0.1, "not the pause: {} {kcal}", r.kcal);
+    assert_eq!(r.hard_secs, 100.0);
+    assert!((live.kcal - r.kcal).abs() < 0.1);
+    let hiit = e.library().programs.into_iter().find(|p| p.id == "hiit").unwrap();
+    assert!((e.program_estimate(hiit.clone(), 4 * HOUR).kcal - kcal).abs() < 0.1);
+    // Saved before the intervals' seconds, or the intervals, were kept.
+    let mut w = e.workout(id).unwrap();
+    w.timer.as_mut().unwrap().intervals.iter_mut().for_each(|i| i.secs = 0.0);
+    let secs: f64 = evolve::ride::parts(&w, &[]).unwrap().iter().map(|p| p.1).sum();
+    assert!((secs - w.duration_secs).abs() < 0.01);
+    w.timer.as_mut().unwrap().intervals.clear();
+    assert_eq!(evolve::ride::parts(&w, &[]), None);
+    assert_eq!(evolve::ride::parts(&w, &[hiit]).unwrap().len(), 13);
+
+    let walk = e.log_manual(WorkoutKind::Walk, "".into(), 0, 600.0, None, "".into()).unwrap();
+    assert!(e.ride_estimate(walk).is_none());
+}
+
+#[test]
+fn breath_holds_without_their_times_are_placed_about_where_they_were() {
+    let (_d, e) = engine();
+    e.start_breathing(BreathMode::Holds, 0).unwrap();
+    let mut at = 0;
+    let mut holds = vec![];
+    for hold in [60, 80] {
+        at += 100_000; // 40 breaths at 2.5 s
+        holds.push(at);
+        e.breath_advance(at).unwrap();
+        at += hold * 1000;
+        e.breath_advance(at).unwrap();
+        at += 10_000;
+        e.breath_advance(at).unwrap();
+    }
+    let id = e.finish_session(at, "".into(), "".into(), None, false).unwrap();
+    let mut w = e.workout(id.clone()).unwrap();
+    assert!(heart::holds_about(&w, 2.38).is_empty(), "these have their times");
+    w.breath.as_mut().unwrap().rounds.iter_mut().for_each(|r| r.hold_at_ms = None);
+    let marks = heart::holds_about(&w, 2.38);
+    assert_eq!(marks.iter().map(|m| m.from_ms).collect::<Vec<_>>(), holds);
+    assert_eq!(marks[1].to_ms - marks[1].from_ms, 80_000);
+    w.duration_secs = 170.0;
+    assert!(heart::holds_about(&w, 2.38).is_empty(), "no time for the breathing");
+}

@@ -4,7 +4,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::model::{Intensity, TimerMode, TimerProgram, Workout};
+use crate::model::{BreathMode, Intensity, Settings, TimerMode, TimerProgram, Workout};
 use crate::session::played;
 
 /// A reading stands until the next one, but no longer than this: a watch
@@ -80,6 +80,8 @@ pub struct HeartDetail {
     pub set_peaks: Vec<Vec<Option<u32>>>,
     /// Its sets, intervals or breath holds, in order; empty where the times weren't kept.
     pub marks: Vec<HeartMark>,
+    /// Their times weren't kept, and are worked out from how long everything took: near, not exact.
+    pub marks_about: bool,
 }
 
 /// What an activity was made of, by the clock. `programs` are for one saved
@@ -124,6 +126,35 @@ pub fn marks(w: &Workout, programs: &[TimerProgram]) -> Vec<HeartMark> {
         }
     }
     out.sort_by_key(|m| m.from_ms);
+    out
+}
+
+/// Where the breath holds of an activity saved before their times were kept
+/// must have been, near enough: what the holds and the recovery breaths leave
+/// of its time went on the breathing before each hold. `pace_secs` is a
+/// breath's usual length, to tell when time was lost some other way.
+pub fn holds_about(w: &Workout, pace_secs: f64) -> Vec<HeartMark> {
+    let Some(b) = w.breath.as_ref().filter(|b| b.mode == BreathMode::Holds && !w.manual) else { return vec![] };
+    let breaths: f64 = b.rounds.iter().map(|r| r.breaths as f64).sum();
+    if breaths == 0.0 || b.rounds.iter().any(|r| r.hold_at_ms.is_some()) {
+        return vec![];
+    }
+    let still: f64 = b.rounds.iter().map(|r| r.hold_secs + r.recovery_secs as f64).sum();
+    let usual = if pace_secs > 0.0 { pace_secs } else { 2.4 };
+    let each = (w.duration_secs - still) / breaths;
+    if each < usual * 0.6 {
+        return vec![];
+    }
+    // Any more than this went on after the last round.
+    let each = each.min(usual * 1.15);
+    let mut at = 0.0;
+    let mut out = vec![];
+    for (i, r) in b.rounds.iter().enumerate() {
+        at += r.breaths as f64 * each;
+        let ms = |secs: f64| w.started_at_ms + (secs * 1000.0) as i64;
+        out.push(HeartMark { from_ms: ms(at), to_ms: ms(at + r.hold_secs), label: format!("Hold {}", i + 1), intensity: None, group: i as u32 });
+        at += r.hold_secs + r.recovery_secs as f64;
+    }
     out
 }
 
@@ -201,7 +232,7 @@ fn zones(samples: &[HeartSample], highest: u32) -> Vec<HeartZone> {
     out
 }
 
-pub fn detail(w: &Workout, samples: Vec<HeartSample>, highest: u32, programs: &[TimerProgram]) -> Option<HeartDetail> {
+pub fn detail(w: &Workout, samples: Vec<HeartSample>, settings: &Settings, programs: &[TimerProgram]) -> Option<HeartDetail> {
     let (first, last) = (samples.first()?.t_ms, samples.last()?.t_ms);
     let every_secs = (samples.len() > 1).then(|| (last - first) as f64 / 1000.0 / (samples.len() - 1) as f64);
     let third = |n: i64| -> Option<f64> {
@@ -229,13 +260,16 @@ pub fn detail(w: &Workout, samples: Vec<HeartSample>, highest: u32, programs: &[
                 .collect()
         })
         .collect();
+    let kept = marks(w, programs);
+    let about = if kept.is_empty() { holds_about(w, settings.breath_pace_secs) } else { vec![] };
     Some(HeartDetail {
         every_secs,
-        zones: zones(&samples, highest),
+        zones: zones(&samples, settings.max_heart_rate),
         first_third: third(0),
         last_third: third(2),
         set_peaks,
-        marks: marks(w, programs),
+        marks_about: !about.is_empty(),
+        marks: if about.is_empty() { kept } else { about },
         samples,
     })
 }

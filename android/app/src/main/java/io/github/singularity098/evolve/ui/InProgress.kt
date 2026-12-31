@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -781,6 +782,16 @@ private fun TimerScreen(store: Store, session: Session, onFinish: () -> Unit) {
             if (steps.isNotEmpty()) ProgramRing(steps, st.index.toInt(), left, st.finished, Modifier.size(side), words)
             else Ring(left, Modifier.size(side), color, words)
         }
+        // Once a second is plenty.
+        val burned = remember(now / 1000, session) { store.engine.sessionEstimate(now) }
+        if (burned != null) {
+            Text(
+                "${kcalText(burned.kcal)} · ~${formatDistance(burned.distanceM, store.settings.distanceUnit)}" + if (burned.byInterval) "" else " at an easy pace",
+                Modifier.padding(vertical = 4.dp),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
         if (steps.isNotEmpty()) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp)) {
                 Text(
@@ -1138,9 +1149,11 @@ private fun NerveScreen(store: Store, session: Session, onFinish: () -> Unit) {
                         about?.let {
                             Text(it.area, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        GlideFigure(g.glide, look, glass, Modifier.fillMaxWidth().padding(vertical = 8.dp).height(190.dp))
-                        // The hand or foot again, from close by.
-                        GlideFigure(g.glide, look, glass, Modifier.fillMaxWidth().padding(bottom = 8.dp).height(200.dp), close = true)
+                        // The whole person, and beside them the hand or foot from close by.
+                        Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            GlideFigure(g.glide, look, glass, Modifier.weight(1f).aspectRatio(0.9f))
+                            GlideFigure(g.glide, look, glass, Modifier.weight(1f).aspectRatio(0.9f), close = true)
+                        }
                         about?.let {
                             Text(it.serves, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Text(it.hold, Modifier.padding(top = 4.dp, bottom = 12.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

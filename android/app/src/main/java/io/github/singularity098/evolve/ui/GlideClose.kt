@@ -16,27 +16,32 @@ import kotlin.math.sin
 /** The hand or foot of [whole], the body doing glide [id]. */
 internal fun glideClose(id: String, whole: GlideBody): GlideBody = if (id == "sciatic") closeFoot(whole) else closeHand(id, whole)
 
-/** Follows the hand or foot of [whole], swaying a little as the whole view does. */
-internal fun closeCamera(id: String, whole: GlideBody, t: Float, back: Float): GlideCamera {
+/** Follows the hand or foot of [whole], swaying a little as the whole view does, on a canvas [aspect] as wide as it's high. */
+internal fun closeCamera(id: String, whole: GlideBody, t: Float, aspect: Float): GlideCamera {
     val sway = 9f * sin(t * 2 * PI.toFloat() / 14f)
     val e = whole.end
-    fun see(yaw: Float, pitch: Float, half: Float, along: Float, out: Float) =
-        GlideCamera(e.joint + e.fingers.unit() * along + e.palm.unit() * out, half * back, rad(yaw + sway), rad(pitch))
+    fun see(yaw: Float, pitch: Float, wide: Float, tall: Float, side: Float, out: Float = 0f) =
+        framed(e.joint + e.fingers.unit() * 6f + e.palm.unit() * out, rad(yaw + sway), rad(pitch), aspect, wide, tall, side)
     return when (id) {
-        "median" -> see(52f, 12f, 13.5f, 6f, 0f)
-        "ulnar" -> see(22f, 32f, 14.5f, 6f, 0f)
-        "radial" -> see(35f, 22f, 13.5f, 6f, 0f)
-        else -> see(-48f, 4f, 16.5f, 6f, 2f)
+        "median" -> see(52f, 12f, 11f, 13f, 1.7f)
+        "ulnar" -> see(22f, 32f, 12.8f, 13f, 0f)
+        "radial" -> see(35f, 22f, 9.7f, 12.5f, -1.7f)
+        else -> see(-48f, 4f, 14.2f, 16f, 1.5f, out = 2f)
     }
 }
 
-/** Which side of the hand (or foot) is towards the eye, 1 for the palm (or sole) to -1 for the back (or top). */
-internal fun facing(body: GlideBody, camera: GlideCamera): Float = body.end.palm.unit() dot camera.toEye
-
 /** A finger's middle line: its root, its two joints and its tip. */
-private class Finger(val root: Vec, val first: Vec, val second: Vec, val tip: Vec) {
+internal class Finger(val root: Vec, val first: Vec, val second: Vec, val tip: Vec) {
     fun along(side: Vec, upTo: Int = 3) = listOf(root, first, second, tip).take(upTo + 1).map { it + side }
 }
+
+/** The first finger of a hand that makes an "OK"; [at] places a point on the hand (along it, towards the thumb, out of the palm). */
+internal fun okFinger(at: (Float, Float, Float) -> Vec) =
+    Finger(at(7.6f, 3.1f, 0.2f), at(11.4f, 4f, 0.9f), at(12.4f, 6.3f, 1.3f), at(11.1f, 8.2f, 1.4f))
+
+/** And its thumb, whose tip meets the finger's. */
+internal fun okThumb(at: (Float, Float, Float) -> Vec) =
+    Finger(at(1.7f, 2.3f, 0.5f), at(4.4f, 5.1f, 0.9f), at(6.9f, 7.9f, 1.3f), at(9.7f, 9f, 1.4f))
 
 private fun closeHand(id: String, whole: GlideBody): GlideBody {
     val e = whole.end
@@ -88,11 +93,11 @@ private fun closeHand(id: String, whole: GlideBody): GlideBody {
             val ra = (0.98f - 0.09f * j) * thick
             val rb = (0.9f - 0.1f * j) * thick
             if (far == near) {
-                b.rod(2, joints[j], joints[j + 1], ra, rb, limb, 0.35f, far * lit)
+                b.rod(2, joints[j], joints[j + 1], ra, rb, limb, 0.15f, far * lit)
             } else {
                 // Two halves, side by side.
-                b.rod(2, joints[j] - s * 0.22f, joints[j + 1] - s * 0.2f, ra - 0.2f, rb - 0.18f, limb, 0.3f, far * lit)
-                b.rod(2, joints[j] + s * 0.22f, joints[j + 1] + s * 0.2f, ra - 0.2f, rb - 0.18f, limb, 0.3f, near * lit)
+                b.rod(2, joints[j] - s * 0.22f, joints[j + 1] - s * 0.2f, ra - 0.2f, rb - 0.18f, limb, 0.18f, far * lit)
+                b.rod(2, joints[j] + s * 0.22f, joints[j + 1] + s * 0.2f, ra - 0.2f, rb - 0.18f, limb, 0.18f, near * lit)
             }
         }
     }
@@ -101,15 +106,15 @@ private fun closeHand(id: String, whole: GlideBody): GlideBody {
     val thumbServed = if (id == "ulnar") 0f else 1f
     val thumb: Finger
     if (ok) {
-        val centre = at(8.6f, 5.4f, 2.4f)
-        val ring = List(9) { i ->
-            val q = -2.5f + i * 5f / 8f
-            centre + d * (cos(q) * 2.9f) + s * (sin(q) * 2.9f)
-        }
-        b.rod(2, at(7.3f, 3.1f, 0.3f), ring[0], 1.1f, 0.95f, limb, 0.6f)
-        b.rod(2, at(2f, 2.2f, 0.6f), ring[8], 1.6f, 1.05f, limb, 0.8f)
-        for (i in 0 until 8) b.rod(2, ring[i], ring[i + 1], 0.93f, 0.93f, limb, 0.3f)
-        thumb = Finger(at(2f, 2.2f, 0.6f), ring[8], ring[7], ring[5])
+        // Each bends at its own joints and no more, and the tips meet.
+        val first = okFinger(::at)
+        thumb = okThumb(::at)
+        b.rod(2, first.root, first.first, 1.02f, 0.95f, limb, 0.5f)
+        b.rod(2, first.first, first.second, 0.95f, 0.88f, limb, 0.25f)
+        b.rod(2, first.second, first.tip, 0.88f, 0.76f, limb, 0.25f)
+        b.rod(2, thumb.root, thumb.first, 1.7f, 1.15f, limb, 0.9f)
+        b.rod(2, thumb.first, thumb.second, 1.12f, 1f, limb, 0.3f)
+        b.rod(2, thumb.second, thumb.tip, 1f, 0.82f, limb, 0.25f)
     } else {
         thumb = Finger(at(1.6f, 2.2f, 0.5f), at(4.8f, 5f, 1f), at(7.6f, 6.1f, 1.3f), at(10f, 6.4f, 1.5f))
         b.rod(2, thumb.root, thumb.first, 1.7f, 1.2f, limb, 0.9f, 0.7f * thumbServed)
@@ -153,11 +158,7 @@ private fun closeHand(id: String, whole: GlideBody): GlideBody {
     }
     // By the face, the face: what the hand is held against says how to hold it.
     val head = if (ok) whole.groups[1] else emptyList()
-    val labels = listOf(
-        "thumb" to (if (ok) thumb.second else thumb.tip),
-        "little finger" to fingers[0].tip,
-    )
-    return GlideBody(listOf(head, b.groups[2]), nerves, seated = false, fades = false, whole.reach, e, labels)
+    return GlideBody(listOf(head, b.groups[2]), nerves, seated = false, fades = false, whole.reach, e)
 }
 
 private fun closeFoot(whole: GlideBody): GlideBody {
@@ -216,6 +217,5 @@ private fun closeFoot(whole: GlideBody): GlideBody {
         Nerve(listOf(leg(22f, -3f, 1.4f), leg(10f, -2.2f, 1.8f), leg(2f, -1.2f, 2.2f), top), 6, 0.08f),
         Nerve(listOf(top, at(7f, -0.6f, 1.6f), at(11f, 0.2f, 3f)) + toe(1, -0.5f), 5, 0.1f),
     )
-    val labels = listOf("big toe" to toes[0][2], "heel" to at(-4.5f, 0f, 4.5f))
-    return GlideBody(listOf(b.groups[4]), nerves, seated = false, fades = false, whole.reach, e, labels)
+    return GlideBody(listOf(b.groups[4]), nerves, seated = false, fades = false, whole.reach, e)
 }

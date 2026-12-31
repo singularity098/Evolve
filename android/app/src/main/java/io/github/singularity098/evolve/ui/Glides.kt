@@ -3,7 +3,6 @@ package io.github.singularity098.evolve.ui
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -16,7 +15,6 @@ import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -32,16 +30,11 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.text.TextMeasurer
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.drawText
-import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlin.math.abs
-import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
@@ -53,7 +46,7 @@ import kotlin.math.roundToInt
 // that's on screen. What's left to the app for each frame is a picture, a line and the beads.
 
 /** The nerve's line. */
-private val NERVE_WIDTH = 1.5.dp
+private val NERVE_WIDTH = 1.3.dp
 
 /** The beads on the nerve that show it sliding. */
 private const val BEADS = 15
@@ -69,8 +62,6 @@ internal fun GlideFigure(id: String, look: Look, renderer: GlassRenderer, modifi
     val shown = remember { Animatable(0f) }
     val frame = remember { mutableStateOf<GlideFrame?>(null) }
     val outlined by remember { derivedStateOf { frame.value.let { it != null && it.glass == null } } }
-    val measurer = rememberTextMeasurer()
-    val words = MaterialTheme.typography.labelSmall.copy(color = MaterialTheme.colorScheme.onSurfaceVariant)
     var size by remember { mutableStateOf(IntSize.Zero) }
     var onScreen by remember { mutableStateOf(false) }
     val width = with(LocalDensity.current) { NERVE_WIDTH.toPx() }
@@ -119,68 +110,22 @@ internal fun GlideFigure(id: String, look: Look, renderer: GlassRenderer, modifi
                     drawOutline(f.body, f.camera, look, line)
                 }
                 drawNerve(f, look, line)
-                if (close) {
-                    fadeEdges()
-                    drawLabels(f, id, measurer, words)
-                }
+                if (close) fadeEdges()
             },
     )
 }
 
 /** The forearm or shin runs out of the close view: it fades there, rather than being cut off. */
 private fun DrawScope.fadeEdges() {
-    val across = min(size.width * 0.18f, size.height * 0.4f) / size.width
+    val across = 0.1f
     drawRect(
         Brush.horizontalGradient(0f to Color.Transparent, across to Color.Black, 1 - across to Color.Black, 1f to Color.Transparent),
         blendMode = BlendMode.DstIn,
     )
     drawRect(
-        Brush.verticalGradient(0f to Color.Transparent, 0.14f to Color.Black, 0.86f to Color.Black, 1f to Color.Transparent),
+        Brush.verticalGradient(0f to Color.Transparent, across to Color.Black, 1 - across to Color.Black, 1f to Color.Transparent),
         blendMode = BlendMode.DstIn,
     )
-}
-
-/** Names for a finger or two, and which side of the hand is towards you as it turns. */
-private fun DrawScope.drawLabels(f: GlideFrame, id: String, measurer: TextMeasurer, style: TextStyle) {
-    // Each is clear of its fingertip, on the far side of it from the middle of the hand and from the other one.
-    val gap = 12.dp.toPx()
-    val texts = f.body.labels.map { measurer.measure(it.first, style) }
-    fun unit(o: Offset) = if (o.getDistance() > 1f) o / o.getDistance() else Offset.Zero
-    val tips = f.body.labels.map { f.camera.place(it.second, size) }
-    val boxes = tips.mapIndexed { i, tip ->
-        val w = texts[i].size.width / 2f
-        val h = texts[i].size.height / 2f
-        val away = tips.fold(Offset.Zero) { sum, other -> sum + unit(tip - other) }
-        val out = unit((unit(tip - center) + away) * 100f)
-        val at = tip + out * gap + Offset(out.x * w, out.y * h)
-        Rect(at - Offset(w, h), at + Offset(w, h))
-    }.toMutableList()
-    // Edge on, the thumb and the little finger are in the same place: their names go one above the other.
-    if (boxes.size == 2) {
-        val (a, b) = boxes
-        val across = min(a.right, b.right) - max(a.left, b.left)
-        val down = min(a.bottom, b.bottom) - max(a.top, b.top)
-        if (across > 0 && down > 0) {
-            val by = Offset(0f, if (a.center.y <= b.center.y) down / 2 else -down / 2)
-            boxes[0] = a.translate(-by)
-            boxes[1] = b.translate(by)
-        }
-    }
-    boxes.forEachIndexed { i, box ->
-        drawText(
-            texts[i],
-            topLeft = Offset(
-                box.left.coerceIn(0f, (size.width - box.width).coerceAtLeast(0f)),
-                box.top.coerceIn(0f, (size.height - box.height).coerceAtLeast(0f)),
-            ),
-        )
-    }
-    val side = facing(f.body, f.camera)
-    val foot = id == "sciatic"
-    val name = if (side > 0) (if (foot) "Sole towards you" else "Palm towards you") else if (foot) "Top towards you" else "Back of the hand towards you"
-    // Edge on it's neither.
-    val shown = smoothStep(0.12f, 0.35f, abs(side))
-    if (shown > 0f) drawText(measurer.measure(name, style), topLeft = Offset.Zero, alpha = shown)
 }
 
 /** The nerve and its branches, with beads that slide along them as far as the glide has gone. Its glow is in the glass, if there is any. */
